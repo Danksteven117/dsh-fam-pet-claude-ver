@@ -1,6 +1,6 @@
 # 梵·醺儿 · Windows 桌面版
 
-桌面版使用 Tauri 2 + WebView2，已在 Windows x64 验证。仓库提供[构建步骤](#从仓库根目录构建)，不附带 EXE 或安装包。素材使用范围见 [NOTICE.md](../NOTICE.md)。
+桌面版使用 Tauri 2 + WebView2，已在 Windows x64 验证。一般使用不需要自己编译：从 [Releases](https://github.com/ste1lifex/dsh-fam-pet/releases/latest) 下载 `FemmeSoule-*-win64.zip`，解压后双击 `FemmeSoule.exe` 即可。需要从源码构建时见[构建步骤](#从仓库根目录构建)。素材使用范围见 [NOTICE.md](../NOTICE.md)。
 
 - 只跟随 Codex 时，直接使用本机 Codex 生成的会话日志，无需另装插件。
 - 只跟随 DeepSeek 时，请先[安装 DSH 插件](../README.md#安装-dsh-插件)，并保持 DSH 的 Web 界面打开。此时可以关闭 Codex。
@@ -8,7 +8,7 @@
 
 ## 试用
 
-构建后在普通用户可写的应用目录中运行 `femme-soule.exe`，GNU 构建请保留同目录的 `WebView2Loader.dll`。系统需已安装 WebView2 Runtime。首次运行在程序旁创建 `FemmeSoule.WebView2`，用于存放设置和缓存。没有安装服务、开机自启或 Codex 钩子。
+下载 Release 里的压缩包，或在构建后把 `femme-soule.exe` 放到普通用户可写的应用目录（不要放在带低完整性限制的目录），GNU 构建请保留同目录的 `WebView2Loader.dll`。系统需已安装 WebView2 Runtime。首次运行在程序旁创建 `FemmeSoule.WebView2`，用于存放设置和缓存。没有安装服务、开机自启或 Codex 钩子。
 
 - 初次启动在主屏右下角。按住角色拖动，单击互动。右键打开设置，调整大小、透明度、气泡大小、吸附强度、镜像、音量与音效。设置自动保存在桌面版本地，独立于 DSH。音效默认关闭。
 - 桌宠在 Windows 右下角系统托盘显示头像，任务栏不再单独显示窗口按钮。如果没看到头像，点时钟附近的「∧」展开隐藏图标。单击头像可隐藏或显示醺儿，右键可打开设置、归位或退出。隐藏时暂停动画，保留与 DSH 的联动。选择「退出」才会把桌宠交还给 DSH。
