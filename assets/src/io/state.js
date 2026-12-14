@@ -73,7 +73,10 @@ export function createState(deps) {
     if (!wasLow && isLow) onEvent('lowBalance', s)
     if (wasLow && !isLow) onEvent('balanceRecovered', s)
 
-    const dTokens = (s.spend.tokensToday || 0) - (prev.spend.tokensToday || 0)
+    // 优先用宿主按「当前会话」累计的 tokensFocus，别的会话/子代理花钱不会让桌宠喝酒。
+    const curSpend = s.spend.focusTokens !== undefined ? s.spend.focusTokens : s.spend.tokensToday
+    const prevSpend = prev.spend.focusTokens !== undefined ? prev.spend.focusTokens : prev.spend.tokensToday
+    const dTokens = (curSpend || 0) - (prevSpend || 0)
     if (dTokens > 0) onEvent('spend', { deltaTokens: dTokens, spend: s.spend })
 
     const wasLevel = (prev.drunk && prev.drunk.level) || 0
@@ -92,6 +95,9 @@ export function createState(deps) {
       const headers = Number.isFinite(pct) ? { 'X-Fam-Context': String(Math.round(pct)) } : {}
       const title = deps.contextTitle?.()
       if (title) headers['X-Fam-Title'] = encodeURIComponent(Array.from(title).slice(0, 120).join(''))
+      // 告诉宿主「现在在看哪个会话」：宿主只让这个会话的事件驱动桌宠。
+      const sid = deps.contextSession?.()
+      headers['X-Fam-Session'] = sid ? encodeURIComponent(String(sid)) : ''
       const s = await fetchJson(STATE_URL, { headers })
       if (disposed) return
       failStreak = 0

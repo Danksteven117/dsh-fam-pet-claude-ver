@@ -9,6 +9,7 @@
 import { log, warn } from '../core/env.js'
 
 const FADE_MS = 110
+const READY_TIMEOUT_MS = 900
 
 export function createPlayer(opts) {
   const stage = opts.stage
@@ -68,6 +69,9 @@ export function createPlayer(opts) {
   let currentName = null
   let currentLoop = false
   let paused = false
+  // 正在等第一帧的换层：{ name, incoming, onReady, timer, cancelled }。
+  // 首帧没到之前旧层保持可见，切换失败也不会露出空白。
+  let pending = null
 
   function urlOf(clip) {
     return baseUrl + clip.file + '?v=' + version
@@ -78,6 +82,16 @@ export function createPlayer(opts) {
     poster.style.opacity = '0'
   }
 
+  function cancelPending() {
+    if (!pending) return
+    const p = pending
+    p.cancelled = true
+    pending = null
+    if (p.timer) clearTimeout(p.timer)
+    try { p.incoming.removeEventListener('loadeddata', p.onReady) } catch (err) {}
+    try { p.incoming.removeEventListener('canplay', p.onReady) } catch (err) {}
+  }
+
   function play(name, options) {
     const clip = manifest.clips[name]
     if (!clip) {
@@ -85,6 +99,19 @@ export function createPlayer(opts) {
       return false
     }
     const loop = options && options.loop !== undefined ? options.loop : clip.loop
+
+    // 正在等首帧的同名切换：不重复换层；单次动作要求重播时从头来。
+    if (pending && pending.name === name) {
+      if (!loop) {
+        try { pending.incoming.currentTime = 0 } catch (err) {}
+        const again = pending.incoming.play()
+        if (again && again.catch) again.catch(function () {})
+        pending.loop = false
+        currentLoop = false
+      }
+      return true
+    }
+
     // 同一段还在播：单次动作从头再来一遍（点击反馈要即时），循环动作不动。
     if (name === currentName) {
       if (!loop) {
@@ -98,6 +125,8 @@ export function createPlayer(opts) {
       return false
     }
 
+    cancelPending()
+
     const back = 1 - front
     const incoming = videos[back]
     const outgoing = videos[front]
@@ -105,39 +134,65 @@ export function createPlayer(opts) {
     currentLoop = !!loop
 
     incoming.loop = !!loop
+    incoming.__clip = name
+    incoming.__loop = !!loop
     incoming.src = urlOf(clip)
     try { incoming.currentTime = 0 } catch (err) {}
     const starting = incoming.play()
     if (starting && starting.catch) {
       starting.catch(function (err) {
         // 切动作时上一次 play() 被 pause() 打断是正常现象（AbortError），不用报
-        const name = String((err && err.name) || '')
-        if (name === 'AbortError') return
-        warn('播放被拒：' + name + ' ' + String((err && err.message) || err))
+        const n = String((err && err.name) || '')
+        if (n === 'AbortError') return
+        warn('播放被拒：' + n + ' ' + String((err && err.message) || err))
       })
     }
 
-    incoming.style.opacity = '1'
-    outgoing.style.opacity = '0'
-    // 淡出结束后把旧的那层停掉，避免两条流同时解码。
-    const old = outgoing
-    setTimeout(function () {
-      if (old !== videos[front]) {
-        try { old.pause() } catch (err) {}
-      }
-    }, FADE_MS + 40)
-    front = back
-    show()
+    // 新层先保持 opacity 0，等它解出第一帧、开播之后再和旧层交叉淡化。
+    // 状态抖动导致反复换层时，观众看到的始终是上一张完整画面，不会出现空白。
+    const item = { name: name, loop: !!loop, incoming: incoming, cancelled: false, timer: 0, onReady: null }
+    item.onReady = function () {
+      if (item.cancelled || pending !== item) return
+      pending = null
+      if (item.timer) clearTimeout(item.timer)
+      incoming.removeEventListener('loadeddata', item.onReady)
+      incoming.removeEventListener('canplay', item.onReady)
+      incoming.style.opacity = '1'
+      outgoing.style.opacity = '0'
+      // 淡出结束后把旧的那层停掉，避免两条流同时解码。
+      const old = outgoing
+      setTimeout(function () {
+        if (old !== videos[front]) {
+          try { old.pause() } catch (err) {}
+        }
+      }, FADE_MS + 40)
+      front = back
+      show()
+    }
+    pending = item
+    incoming.addEventListener('loadeddata', item.onReady)
+    incoming.addEventListener('canplay', item.onReady)
+    if (starting && typeof starting.then === 'function') {
+      starting.then(function () {
+        if (!item.cancelled) item.onReady()
+      }, function () {})
+    }
+    // 兜底：等不到首帧事件（解码卡住、事件丢失）也不能永远不换画面。
+    item.timer = setTimeout(function () {
+      item.timer = 0
+      if (!item.cancelled && pending === item) item.onReady()
+    }, READY_TIMEOUT_MS)
     log('动作 → ' + name + (loop ? '（循环）' : ''))
     return true
   }
 
   for (const v of videos) {
     v.addEventListener('ended', function () {
-      // 只有当前可见层的结束才通知状态机
+      // 只有当前可见层的结束才通知状态机；用这一层自己的片段名和循环标记，
+      // 避免换层等待首帧期间拿到新层的名字。
       if (v !== videos[front]) return
-      if (currentLoop) return
-      onEnd(currentName)
+      if (v.__loop) return
+      onEnd(v.__clip || currentName)
     })
   }
 
@@ -156,6 +211,11 @@ export function createPlayer(opts) {
 
   function resume() {
     paused = false
+    if (pending) {
+      const p = pending.incoming.play()
+      if (p && p.catch) p.catch(function () {})
+      return
+    }
     if (!currentName) return
     const v = videos[front]
     const p = v.play()
@@ -163,6 +223,7 @@ export function createPlayer(opts) {
   }
 
   function dispose() {
+    cancelPending()
     for (const v of videos) {
       try { v.pause(); v.removeAttribute('src'); v.load() } catch (err) {}
       if (v.parentNode) v.parentNode.removeChild(v)

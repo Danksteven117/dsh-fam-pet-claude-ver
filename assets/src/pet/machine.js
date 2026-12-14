@@ -118,24 +118,33 @@ export function idleClipForContext(percent) {
 
 /**
  * 从 sessions.list 的快照里挑出「现在这个会话」。
- * 快照只有 ids / byId / phase / projectionsBySession，没有 current 字段，所以：
- *   1. 正在跑的（running）优先；
- *   2. 否则取 updatedAt 最新的那个。
+ *   1. 主视图正在展示的会话（retainedBy.mainView > 0）优先——用户正在看的那一个；
+ *   2. 没有主视图会话时，跳过带 parentSessionId 的子代理会话，在其余会话里
+ *      「正在跑的优先，否则取 updatedAt 最新的」。
  * 纯函数，方便单测。
  */
 export function pickActiveSessionId(snapshot) {
   const ids = (snapshot && snapshot.ids) || []
   const byId = (snapshot && snapshot.byId) || {}
-  let best = null
-  let bestAt = -1
+  const rows = []
   for (const id of ids) {
     const row = byId[id]
-    if (!row) continue
-    if (row.running) return String(id)
+    if (row) rows.push(row)
+  }
+  const shown = rows.find(function (row) {
+    return !!(row.retainedBy && Number(row.retainedBy.mainView) > 0)
+  })
+  if (shown) return String(shown.id)
+  const mains = rows.filter(function (row) { return !row.parentSessionId })
+  const pool = mains.length ? mains : rows
+  for (const row of pool) if (row.running) return String(row.id)
+  let best = null
+  let bestAt = -1
+  for (const row of pool) {
     const at = Number(row.updatedAt) || 0
     if (at > bestAt) {
       bestAt = at
-      best = id
+      best = row.id
     }
   }
   return best === null ? null : String(best)
@@ -147,8 +156,14 @@ export function createMachine(opts) {
   const getDrunkLevel = opts.getDrunkLevel || function () { return 0 }
   const getContextPercent = opts.getContextPercent || function () { return null }
   const rand = opts.rand || Math.random
+  // idle ↔ think 抖动时先攒一下再切片段，避免播放器频繁换层出现空窗（0 关闭防抖）。
+  const baseSwitchMinMs = Math.max(0, Number(opts.baseSwitchMinMs) || 0)
 
   let base = 'idle'
+  let baseTimer = 0
+  let pendingClip = null
+  let lastBaseClip = null
+  let lastBaseClipAt = 0
   let overlay = null
   let overlayTimer = 0
   let queue = []
@@ -212,8 +227,36 @@ export function createMachine(opts) {
 
   function playBase() {
     if (disposed) return
+    const clip = baseClip()
+    const now = Date.now()
+    // 距上次底层片段切换不足 minMs：先记下目标，等窗口过了再切，窗口内继续播旧片段。
+    if (baseSwitchMinMs > 0 && lastBaseClip && clip !== lastBaseClip && now - lastBaseClipAt < baseSwitchMinMs) {
+      pendingClip = clip
+      if (!baseTimer) {
+        baseTimer = setTimeout(function () {
+          baseTimer = 0
+          if (disposed) return
+          const want = pendingClip
+          pendingClip = null
+          if (overlay || !want || want !== baseClip()) return
+          lastBaseClip = want
+          lastBaseClipAt = Date.now()
+          player.play(want, { loop: true })
+        }, baseSwitchMinMs - (now - lastBaseClipAt))
+      }
+      return
+    }
+    pendingClip = null
+    if (baseTimer) {
+      clearTimeout(baseTimer)
+      baseTimer = 0
+    }
+    if (clip !== lastBaseClip) {
+      lastBaseClip = clip
+      lastBaseClipAt = now
+    }
     // 同名且本来就在循环：player.play 会直接返回，不会打断正在播的那一遍。
-    player.play(baseClip(), { loop: true })
+    player.play(clip, { loop: true })
   }
 
   function onClipEnd() {
@@ -312,6 +355,13 @@ export function createMachine(opts) {
 
   function clearActions() {
     clearOverlayTimer()
+    if (baseTimer) {
+      clearTimeout(baseTimer)
+      baseTimer = 0
+    }
+    pendingClip = null
+    lastBaseClip = null
+    lastBaseClipAt = 0
     queue = []
     overlay = null
   }

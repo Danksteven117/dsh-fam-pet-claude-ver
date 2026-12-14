@@ -37,6 +37,7 @@ function build(opts) {
     getDrunkLevel: (opts && opts.getDrunkLevel) || function () { return 0 },
     getContextPercent: (opts && opts.getContextPercent) || function () { return null },
     rand: (opts && opts.rand) || function () { return 0 },
+    baseSwitchMinMs: opts && opts.baseSwitchMinMs,
   })
   return { player, machine }
 }
@@ -350,5 +351,35 @@ test('兜底收尾之后，排队的动作会接着播', (t) => {
   const wait = MANIFEST.clips[player.name].ms + 1200
   t.mock.timers.tick(wait)
   assert.equal(machine.overlay, 'cheer', '队列里的动作要在兜底收尾后接上')
+  machine.dispose()
+})
+
+test('激活会话：主视图会话优先；没有主视图时跳过子代理会话', () => {
+  const snap = {
+    ids: ['main', 'sub', 'other'],
+    byId: {
+      main: { id: 'main', running: false, updatedAt: 100, retainedBy: { mainView: 1 } },
+      sub: { id: 'sub', running: true, updatedAt: 900, parentSessionId: 'main' },
+      other: { id: 'other', running: true, updatedAt: 950 },
+    },
+  }
+  assert.equal(pickActiveSessionId(snap), 'main', '用户正在看的会话优先，哪怕别的会话在跑')
+  snap.byId.main.retainedBy = {}
+  assert.equal(pickActiveSessionId(snap), 'other', '主视图没有会话时，子代理不抢占')
+  assert.equal(pickActiveSessionId({ ids: ['sub'], byId: { sub: snap.byId.sub } }), 'sub', '只有子代理时仍能退回')
+})
+
+test('base 切换有最小间隔：窗口内保留旧片段，窗口后切到最新目标', async () => {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const { player, machine } = build({ baseSwitchMinMs: 80, getContextPercent: function () { return 10 } })
+  machine.start()
+  assert.equal(player.name, 'lean')
+  await sleep(100)
+  machine.setBase('think')
+  assert.equal(player.name, 'deal', '窗口外立即切到思考片段')
+  machine.setBase('idle')
+  assert.equal(player.name, 'deal', '80ms 窗口内来回不马上切回')
+  await sleep(140)
+  assert.equal(player.name, 'lean', '窗口结束后落到最新目标')
   machine.dispose()
 })

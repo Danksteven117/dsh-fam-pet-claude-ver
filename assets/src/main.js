@@ -156,6 +156,7 @@ export function startPet(mountContainer, options) {
     manifest: MANIFEST,
     getDrunkLevel: drunkLevel,
     getContextPercent: contextPercent,
+    baseSwitchMinMs: 400,
   })
 
   let prevCtxSessionId = activeContext && activeContext.sessionId ? activeContext.sessionId : null
@@ -589,6 +590,7 @@ export function startPet(mountContainer, options) {
   const state = createState({
     contextPercent,
     contextTitle: () => activeContext?.title,
+    contextSession: () => (activeContext && activeContext.sessionId) || '',
     onState: function (s) {
       lastState = s
       if (linesRevision && s.linesRevision > linesRevision && !refreshing) {
