@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod codex;
+mod dialogues;
 mod drag;
 mod fullscreen;
 mod instance;
@@ -349,6 +350,8 @@ fn main() -> std::io::Result<()> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            dialogues::read_lines,
+            dialogues::write_lines,
             sample,
             ready,
             regions,

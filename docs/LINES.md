@@ -9,9 +9,9 @@
 
 1. 打开 `assets/lines.json`，每个池子是一个字符串数组；一行一句，照抄标点。
 2. 存成 UTF-8，**刷新 DSH 页面**即可看到效果（客户端以 `no-store` 拉 `assets/lines.json`，不用重新构建插件）。
-3. 也可以在 **DSH 设置 → 梵·醺儿桌宠 → 台词库** 里改；那一份存进 `$DSH_HOME/.dshfam.json`，优先级高于 `assets/lines.json`，想回退就在设置页点「清空（回落内置）」。
-4. 台词会被截到 200 字，单个池子最多 40 句，空行会被丢掉。
-5. Windows 桌面版使用构建时的 `assets/lines.json`，不会读取 DSH 设置页的覆盖内容。修改文件后请[重新构建桌面版](../desktop/README.md#从仓库根目录构建)。
+3. **DSH 设置 → 梵·醺儿 → 台词库** 中的修改保存在 `$DSH_HOME/.dshfam.json`，优先级高于 `assets/lines.json`。点「恢复默认」即可退回。
+4. 每句最多 200 字，单个池子最多 40 句，空行会被忽略。
+5. Windows 桌面版右键 → 台词库。修改保存在 EXE 旁的 `lines.json`，无需重新编译。两端可以[手动收发台词或导入导出 JSON](../desktop/README.md#台词库)。
 
 ## 写作口径
 

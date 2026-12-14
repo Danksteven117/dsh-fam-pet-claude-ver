@@ -175,6 +175,9 @@ export function normalizeSettings(raw, base) {
   if (Number.isFinite(idleChatterChance)) out.idleChatterChance = Math.min(1, Math.max(0, idleChatterChance))
   if (raw.dialogues && typeof raw.dialogues === 'object') {
     out.dialogues = { ...normalizeDialogues(out.dialogues), ...normalizeDialogues(raw.dialogues) }
+    for (const key of DIALOGUE_KEYS) {
+      if (Array.isArray(raw.dialogues[key]) && !raw.dialogues[key].length) delete out.dialogues[key]
+    }
   }
   return out
 }

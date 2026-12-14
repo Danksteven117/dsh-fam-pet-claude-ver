@@ -22,3 +22,21 @@
 #dshfam-panel .seg[data-key="source"] button { font: 600 12px/21px system-ui, sans-serif }
 #dshfam-panel .acts { margin-top: 13px }
 #dshfam-panel .hint { font-size: 12px; color: #e2c1d2; text-align: center }
+#dshfam-panel:not([data-lines]) > .line-editor,
+#dshfam-panel[data-lines] > :not(.line-editor) { display: none }
+.line-editor select, .line-editor textarea, .line-editor button {
+  box-sizing: border-box; border: 1px solid #8c536f; border-radius: 7px;
+  color: #fff0f7; background: #392338; padding: 6px; font: inherit;
+}
+.line-editor select, .line-editor textarea { width: 100%; background: #1b1220 }
+.line-editor textarea { height: clamp(110px, 26vh, 185px); resize: none; line-height: 1.6; user-select: text }
+.line-editor button { cursor: pointer; font-size: 12px; font-weight: 600 }
+.line-editor button.save { background: #902951; border-color: #ff9cbe }
+.line-editor button:hover:not(:disabled) { background: #743049 }
+.line-editor button:disabled { opacity: .5; cursor: default }
+.line-editor :focus-visible { outline: 1px solid #ffadd0 }
+.line-editor .line-row:not([hidden]) { display: flex; gap: 6px; margin: 6px 0 }
+.line-editor .line-row button { flex: 1 }
+.line-editor strong { display: block; color: #ffd3e4; margin-top: 12px }
+.line-editor small, .line-editor .line-count { display: block; color: #e2c1d2; font-size: 12px; margin: 6px 0 }
+.line-editor .line-status { color: #ffc1df; overflow-wrap: anywhere; font-size: 12px; max-height: 90px; overflow: auto }

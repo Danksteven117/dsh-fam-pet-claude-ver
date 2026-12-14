@@ -117,7 +117,19 @@ export function startPet(mountContainer, options) {
     onFail: function (src) { warn('动画加载失败：' + src) },
   })
 
-  let lines = mergeLines(BUILTIN)
+  let defaults = BUILTIN
+  let overrides = {}
+  let lines = mergeLines(defaults)
+  let linesRevision = 0
+  let refreshing = false
+  function updateDialogues(cfg) {
+    if (!cfg?.settings || (cfg.linesRevision || 0) < linesRevision) return
+    linesRevision = cfg.linesRevision || 0
+    overrides = cfg.settings.dialogues || {}
+    lines = mergeLines(defaults, overrides)
+  }
+  function onLinesSaved(event) { updateDialogues(event.detail) }
+  window.addEventListener('dshfam-lines-saved', onLinesSaved)
   let lastState = null
   let activeContext = contextSource && typeof contextSource.getSnapshot === 'function'
     ? contextSource.getSnapshot()
@@ -579,6 +591,10 @@ export function startPet(mountContainer, options) {
     contextTitle: () => activeContext?.title,
     onState: function (s) {
       lastState = s
+      if (linesRevision && s.linesRevision > linesRevision && !refreshing) {
+        refreshing = true
+        state.loadConfig().then(updateDialogues).finally(() => { refreshing = false })
+      }
       setDesktopActive(s.desktopActive === true)
       if (panel.isOpen) panel.refreshUsage()
       if (bubble.visible) bubble.follow()
@@ -774,14 +790,15 @@ export function startPet(mountContainer, options) {
       // 台词库：静态资源，改完刷新即可生效
       state.loadLines().then(function (remote) {
         if (remote && typeof remote === 'object') {
-          lines = mergeLines(BUILTIN, remote)
+          defaults = mergeLines(BUILTIN, remote)
+          lines = mergeLines(defaults, overrides)
           log('台词库已更新', Object.keys(remote).length + ' 池')
         }
       })
       // 宿主设置（台词库覆盖、阈值）与开屏打招呼
       state.loadConfig().then(function (cfg) {
         if (cfg && cfg.settings) {
-          if (cfg.settings.dialogues) lines = mergeLines(lines, cfg.settings.dialogues)
+          updateDialogues(cfg)
           if (Number.isFinite(Number(cfg.settings.idleChatterMinutes))) {
             settings.idleChatterMinutes = Number(cfg.settings.idleChatterMinutes)
           }
@@ -824,6 +841,7 @@ export function startPet(mountContainer, options) {
     try { player.dispose() } catch (err) {}
     try { sfx.dispose() } catch (err) {}
     window.removeEventListener('resize', onResize)
+    window.removeEventListener('dshfam-lines-saved', onLinesSaved)
     document.removeEventListener('visibilitychange', onVisibility)
     if (maskStyle.parentNode) maskStyle.parentNode.removeChild(maskStyle)
     if (host.parentNode) host.parentNode.removeChild(host)

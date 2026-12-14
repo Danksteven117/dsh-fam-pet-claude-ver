@@ -8,7 +8,8 @@
 
 import { DIALOGUE_KEYS, normalizeDialogues } from '../shared/protocol.js'
 import { CONFIG_URL } from '../core/env.js'
-import { BUILTIN, POOL_LABELS } from '../pet/lines.js'
+import { BUILTIN, POOL_LABELS, mergeLines } from '../pet/lines.js'
+import { MAX_BYTES, parsePools, planImport, readPools } from '../shared/dialogues.js'
 
 const S = {
   wrap: { display: 'flex', flexDirection: 'column', gap: '14px', padding: '4px 2px 8px' },
@@ -75,13 +76,17 @@ export function makeSettingsSection(React) {
     const [paramStatus, setParamStatus] = React.useState('')
     const [linesStatus, setLinesStatus] = React.useState('')
     const [busy, setBusy] = React.useState(false)
+    const [defaults, setDefaults] = React.useState(BUILTIN)
+    const picker = React.useRef(null)
 
     React.useEffect(function () {
       let alive = true
-      fetch(CONFIG_URL, { cache: 'no-store' })
-        .then(function (r) { return r.ok ? r.json() : null })
-        .then(function (json) {
+      Promise.all([
+        fetch(CONFIG_URL, { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject(Error())),
+        fetch('/dsh-fam/assets/lines.json', { cache: 'no-store' }).then(r => r.json()).catch(() => null),
+      ]).then(function ([json, remote]) {
           if (!alive || !json) return
+          setDefaults(mergeLines(BUILTIN, remote))
           setConfig(json)
           const s = json.settings || {}
           setDraft({
@@ -98,20 +103,25 @@ export function makeSettingsSection(React) {
       const saved = (config && config.settings && config.settings.dialogues) || {}
       // 没被设置页覆盖过的池子，就把内置台词铺进来 —— 空框会让人以为「这里本来就没词」
       const override = saved && Array.isArray(saved[pool]) && saved[pool].length ? saved[pool] : null
-      setText((override || BUILTIN[pool] || []).join('\n'))
+      setText((override || defaults[pool] || []).join('\n'))
       setDirty(false)
-    }, [pool, config])
+    }, [pool, config, defaults])
 
     function save(patch, done) {
       setBusy(true)
-      fetch(CONFIG_URL, {
+      return fetch(CONFIG_URL, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
+        body: JSON.stringify({ ...patch, linesRevision: config?.linesRevision }),
       })
-        .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)) })
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error(r.status === 409 ? '另一页面已更新，请重新打开设置' : 'HTTP ' + r.status)) })
         .then(function (json) {
           setConfig(json)
+          if (patch.settings?.dialogues) {
+            window.dispatchEvent(new CustomEvent('dshfam-lines-saved', {
+              detail: { linesRevision: json.linesRevision, settings: { dialogues: json.settings.dialogues } },
+            }))
+          }
           if (done) done('已保存 ✓')
         })
         .catch(function (err) {
@@ -162,32 +172,62 @@ export function makeSettingsSection(React) {
 
     function applyPool() {
       const list = text.split('\n').map(function (l) { return l.trim() }).filter(Boolean)
+      try { readPools({ [pool]: list }) } catch (e) { setLinesStatus(e.message); return }
       const dialogues = {}
       dialogues[pool] = list
       save({ settings: { dialogues: dialogues } }, function (msg) {
         setLinesStatus(msg + '（' + list.length + ' 句）')
-        setDirty(false)
       })
     }
 
     function resetPool() {
-      if (dirty) {
-        const ok = typeof window !== 'undefined' && typeof window.confirm === 'function'
-          ? window.confirm('这会丢掉当前编辑的内容并回落到内置台词，继续吗？')
-          : true
-        if (!ok) return
-      }
+      if (!window.confirm('将「' + POOL_LABELS[pool] + '」恢复为默认台词？当前修改会被清除。')) return
       const dialogues = {}
       dialogues[pool] = []
       save({ settings: { dialogues: dialogues } }, function (msg) {
         setLinesStatus(msg)
-        setDirty(false)
-        setText((BUILTIN[pool] || []).join('\n'))
       })
     }
 
     const saved = (config && config.settings && config.settings.dialogues) || {}
     const savedCount = Object.keys(normalizeDialogues(saved)).length
+    async function transfer(action, file) {
+      if (dirty || busy || !config) return
+      setBusy(true)
+      try {
+        const pools = mergeLines(defaults, saved)
+        if (action === 'export') {
+          const link = document.createElement('a')
+          link.href = URL.createObjectURL(new Blob([JSON.stringify(pools, null, 2)], { type: 'application/json' }))
+          link.download = 'lines.json'
+          link.click()
+          setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+          return
+        }
+        let incoming
+        if (file) {
+          if (file.size > MAX_BYTES) throw Error('文件不能超过 1 MB')
+          incoming = parsePools(await file.text())
+        } else {
+          const send = action === 'sendLines'
+          if (send && !window.confirm('更新本机发给桌面版的整本台词副本？不会直接改动桌面版。')) return
+          const res = await fetch(CONFIG_URL, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Fam-Lines': '1' },
+            body: JSON.stringify({ action, linesRevision: config.linesRevision, pools: send ? pools : undefined }),
+          })
+          const data = await res.json()
+          if (!res.ok || !data.ok || data.settings) throw Error(data.error || '请更新 DSH 插件')
+          if (send) return setLinesStatus('已发送，在桌面版台词库点「接收 DSH」即可')
+          incoming = readPools(data.pools, true)
+        }
+        const { patch, changed } = planImport(defaults, saved, incoming)
+        if (!changed.length) return setLinesStatus('没有需要更新的分类')
+        if (!window.confirm('用' + (file ? '文件' : '桌面版') + '台词覆盖 DSH 的 ' + changed.length + ' 个分类？\n' + changed.map(k => POOL_LABELS[k]).join('、'))) return
+        await save({ settings: { dialogues: patch } }, setLinesStatus)
+      } catch (e) { setLinesStatus(e.message) }
+      finally { setBusy(false) }
+    }
+    const locked = busy || dirty || !config
     const overridden = !!(saved && Array.isArray(saved[pool]) && saved[pool].length)
     const lineCount = text.split('\n').filter(function (l) { return l.trim() }).length
 
@@ -202,7 +242,7 @@ export function makeSettingsSection(React) {
         num('idleChatterMinutes', '闲时搭话间隔（分钟）', '0 = 安静陪你喝不主动开口；默认 12。'),
         num('idleChatterChance', '闲时搭话概率（0–1）', '到点了按这个概率开口撩你，默认 0.5。', 0.05),
         h('div', { style: S.row },
-          h('button', { style: S.btnPrimary, type: 'button', disabled: busy, onClick: commitNumbers }, '保存参数'),
+          h('button', { style: S.btnPrimary, type: 'button', disabled: locked, onClick: commitNumbers }, '保存参数'),
           h('span', { style: S.status }, paramStatus)
         )
       ),
@@ -216,6 +256,7 @@ export function makeSettingsSection(React) {
           h('label', { style: S.label, htmlFor: 'dshfam-pool' }, '选择池子'),
           h('select', {
             id: 'dshfam-pool',
+            disabled: busy || !config,
             style: S.select,
             value: pool,
             onChange: function (e) { switchPool(e.target.value) },
@@ -226,6 +267,7 @@ export function makeSettingsSection(React) {
         ),
         h('textarea', {
           style: S.textarea,
+          disabled: busy || !config,
           value: text,
           spellCheck: false,
           'aria-label': '台词，一行一句',
@@ -233,11 +275,23 @@ export function makeSettingsSection(React) {
           onChange: function (e) { setText(e.target.value); setDirty(true) },
         }),
         h('div', { style: S.row },
-          h('button', { style: S.btnPrimary, type: 'button', disabled: busy, onClick: applyPool }, '保存这个池子'),
-          h('button', { style: S.btn, type: 'button', disabled: busy, onClick: resetPool }, '清空（回落内置）'),
+          h('button', { style: S.btnPrimary, type: 'button', disabled: busy || !config, onClick: applyPool }, '保存这个池子'),
+          h('button', { style: S.btn, type: 'button', disabled: busy || !config, onClick: resetPool }, '恢复默认'),
           dirty ? h('span', { style: S.dirty }, '未保存') : null,
           h('span', { style: S.status }, '共 ' + lineCount + ' 句'),
-          h('span', { style: S.status }, linesStatus)
+          h('span', { style: S.status, role: 'status' }, linesStatus)
+        ),
+        h('div', { style: S.hint }, '每类最多 40 句，每句最多 200 字。请先保存，再发送整本台词库。同一 Windows 用户可在另一端确认接收，无需同时运行。'),
+        h('div', { style: S.row },
+          h('button', { style: S.btn, type: 'button', disabled: locked, onClick: () => transfer('sendLines') }, '发送到桌面版'),
+          h('button', { style: S.btn, type: 'button', disabled: locked, onClick: () => transfer('receiveLines') }, '接收桌面版'),
+          h('button', { style: S.btn, type: 'button', disabled: locked, onClick: () => transfer('export') }, '导出 JSON'),
+          h('button', { style: S.btn, type: 'button', disabled: locked, onClick: () => picker.current.click() }, '导入 JSON'),
+          h('input', { type: 'file', hidden: true, ref: picker, accept: '.json', onChange: e => {
+            const file = e.target.files[0]
+            e.target.value = ''
+            if (file) transfer('import', file)
+          } })
         )
       )
     )

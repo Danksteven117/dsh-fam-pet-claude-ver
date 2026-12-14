@@ -124,7 +124,9 @@
 | 位置 | 内容 |
 |---|---|
 | `FemmeSoule.WebView2/`（WebView2 用户数据目录） | 桌宠设置（大小、透明度、气泡、吸附、镜像、音量、跟随来源）以 localStorage 形式存在这里；同目录也放 WebView2 的运行时缓存 |
-| 无其它写入 | Rust 侧不写文件、不写日志；窗口位置不做持久化（每次启动回到主屏右下角） |
+| 程序旁的 `lines.json` 和 `lines-export.json` | 手动保存的自定义台词及导出的完整台词库。程序启动时会尝试读取 `lines.json` |
+
+**可选的台词同步**使用同一 Windows 用户的 `%LOCALAPPDATA%\FemmeSoule\Exchange\`。点击发送时，DSH 宿主写入 `dsh.json`，桌面版写入 `desktop.json`。文件以明文保存最近一次发送的完整台词库，不含会话摘要和其他设置。接收方手动读取并确认后才更新自己的台词。心跳不传台词。自行导出的 JSON 也包含完整台词，请留意其中的个人信息。
 
 **与 DSH 的命名管道** `\\.\pipe\dsh-fam-pet-v1-<用户名>`：
 
@@ -137,6 +139,7 @@
 
 - 插件：删掉 `.dshfam.json` 与浏览器 localStorage 里的 `dshfam-*` 键；
 - 桌面版：退出后删除程序旁的 `FemmeSoule.WebView2/` 即可清除设置和缓存。
+- 如需清除台词副本，请另行删除相应的自定义文件、导出文件和交换目录中的 `dsh.json`、`desktop.json`。
 - 两端都不会在系统里留下服务、开机自启项或 Codex 钩子。
 
 ## 6. 第三方

@@ -11,7 +11,7 @@ import { INTERACT_BY_LEVEL } from '../assets/src/pet/lines.js'
 import { pick } from '../assets/src/core/env.js'
 import { createScoot } from '../assets/src/core/scoot.js'
 import manifest from '../assets/src/pet/manifest.json'
-import lines from '../assets/lines.json'
+import { createDialogueEditor } from './dialogues.js'
 import { verify } from './verify.js'
 import { createFollower, sources } from './follow.js'
 
@@ -45,7 +45,7 @@ const machine = createMachine({
 
 function say(pool) {
   if (!panel.isOpen && settings.bubble) bubble.show({
-    text: failure || pick(lines[pool]), tag: status, meter: percent,
+    text: failure || pick(dialogues.pool(pool)), tag: status, meter: percent,
   })
 }
 function showStatus() {
@@ -139,6 +139,7 @@ const panel = createPanel({
   titleNote: status,
   sourceLabels: sources,
   hint: '自动跟随正在工作的应用 · 设置自动保存',
+  onLines: () => dialogues.open(),
   onChange(patch) {
     Object.assign(settings, patch)
     if (patch.source) {
@@ -166,12 +167,15 @@ const panel = createPanel({
   },
   onExit: () => invoke('quit'),
   onClose() {
+    dialogues.hide()
     if (resetting || dimensionsChanged) arrange(resetting)
     else updateRegions()
     dimensionsChanged = false
     resetting = false
   },
 })
+
+const dialogues = createDialogueEditor(panel.element, invoke)
 
 function paint() {
   flipped = settings.mirror === 'always' || (settings.mirror === 'auto' && onRight)
@@ -318,14 +322,16 @@ pet.onpointerup = event => {
   down = null
 }
 document.oncontextmenu = event => {
+  if (event.target.closest?.('.line-editor')) return
   event.preventDefault()
   toggleMenu(!panel.isOpen)
 }
 document.onkeydown = event => {
-  if (event.key === 'Escape') toggleMenu(false)
+  if (event.key === 'Escape' && !event.isComposing && !dialogues.back()) toggleMenu(false)
 }
 
 async function start() {
+  await dialogues.load()
   const shape = await buildHitMask('./pet/' + manifest.poster)
   mask = Array.from({ length: 64 * 52 }, (_, i) =>
     Number(shape.hit((i % 64 + 0.5) / 64, (Math.floor(i / 64) + 0.5) / 52)))

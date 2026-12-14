@@ -214,6 +214,13 @@ export function createPanel(opts) {
 
   const acts = el('div', '')
   acts.className = 'acts'
+  if (opts.onLines) {
+    const edit = el('button')
+    edit.type = 'button'
+    edit.textContent = '台词库'
+    edit.addEventListener('click', opts.onLines)
+    acts.appendChild(edit)
+  }
   if (!opts.desktop) {
     const bBill = el('button')
     bBill.type = 'button'

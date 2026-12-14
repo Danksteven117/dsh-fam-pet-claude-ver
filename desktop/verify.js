@@ -1,4 +1,40 @@
 // Exercise the same player, assets and state machine as normal mode in a real WebView2.
+import { createDialogueEditor } from './dialogues.js'
+import { BUILTIN } from '../assets/src/pet/lines.js'
+
+async function verifyLibrary() {
+  // Simulate both sides without writing to user files or requiring DSH.
+  const root = document.createElement('div')
+  const files = {}
+  const editor = createDialogueEditor(root, async (cmd, args) => {
+    if (cmd === 'read_lines') return files[args.incoming ? 'incoming' : 'local'] ?? null
+    files[args.target] = args.text
+  })
+  const press = async name => {
+    root.querySelector('[data-do=' + name + ']').click()
+    await sleep(0)
+  }
+  await editor.load()
+  editor.open()
+  const input = root.querySelector('textarea')
+  input.value = '独立桌宠\n本地保存'
+  input.dispatchEvent(new Event('input'))
+  await press('save')
+  await press('send')
+  await press('confirm')
+  if (JSON.parse(files.send).idle[1] !== '本地保存') return false
+  files.incoming = JSON.stringify({ ...BUILTIN, idle: ['来自 DSH'] })
+  await press('receive')
+  await press('cancel')
+  if (editor.pool('idle')[0] !== '独立桌宠') return false
+  await press('receive')
+  await press('confirm')
+  await editor.load()
+  if (editor.pool('idle')[0] !== '来自 DSH') return false
+  await press('reset')
+  await press('confirm')
+  return editor.pool('idle') === BUILTIN.idle && !JSON.parse(files.local).idle
+}
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 async function waitFor(check, label, attempts = 100) {
   for (let i = 0; i < attempts; i++) {
@@ -84,6 +120,11 @@ export async function verify({ player, machine, manifest, apply, snapshot, mask,
   const summary = checkRows(editor)
   const invoke = window.__TAURI__.core.invoke
   const buttons = Array.from(editor.querySelectorAll('.acts button'), button => button.textContent)
+  editor.querySelector('.acts button').click()
+  const linesPage = editor.querySelector('.line-editor')
+  const library = await verifyLibrary() && linesPage.offsetHeight > 0 && linesPage.querySelector('select').options.length === 21 &&
+    linesPage.querySelector('textarea').value.length > 0 && editor.scrollWidth <= editor.clientWidth + 1
+  linesPage.querySelector('[data-do=back]').click()
   editor.querySelector('[aria-label="气泡会话名"]').click()
   editor.querySelector('[aria-label="气泡用量"]').click()
   const bounds = editor.getBoundingClientRect()
@@ -119,11 +160,11 @@ export async function verify({ player, machine, manifest, apply, snapshot, mask,
   const stationary = beforeOpen.every((v,i) => whileOpen[i] === v && afterClose[i] === v)
   const summaryStayed = checkRows(editor)
   const scoot = await verifyScoot({ machine, interact, apply, samplePair, settings, anchor, toggleMenu, bubble })
-  const ok = buttons.join(',') === '归位,退出,完成' && !panel.isOpen && scoot.ok && usage && onlyUsage && onlyTitle && summary && summaryStayed && privateBubble && !lowered && raised && paused && resumed &&
+  const ok = library && buttons.join(',') === '台词库,归位,退出,完成' && !panel.isOpen && scoot.ok && usage && onlyUsage && onlyTitle && summary && summaryStayed && privateBubble && !lowered && raised && paused && resumed &&
     selected && stationary && styled && controls && updated && problems.length === 0 && mask.includes(0) && mask.includes(1) &&
     states.join(',') === 'lean,idle_b2,idle_c3,deal_b,compaction,lean,drink'
   return { ok, styled, controls, updated, selected, stationary, beforeOpen, whileOpen, afterClose, decoded, problems, states, runtime: navigator.userAgent,
-    usage, onlyUsage, onlyTitle, summary, privateBubble, lowered, raised, paused, resumed, visibleAgain, scoot, buttons,
+    library, usage, onlyUsage, onlyTitle, summary, privateBubble, lowered, raised, paused, resumed, visibleAgain, scoot, buttons,
     hasTitle: !!snapshot?.title, hasFiveHour: !!snapshot?.fiveHour, hasWeek: !!snapshot?.week,
     used: snapshot?.used, capacity: snapshot?.capacity, running: snapshot?.running }
 }

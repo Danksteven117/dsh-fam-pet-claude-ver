@@ -49,6 +49,11 @@ INSTALL = """dsh-fam-pet {ver}（DeepSeek Harness 桌宠插件·梵·醺儿）�
 · 设置页 → 左栏「梵·醺儿」：余额阈值、闲时搭话节奏、台词库
 · 台词库是 assets/lines.json，改完刷新页面即生效
 
+【台词库与桌面版联动】
+· 在 DSH 设置 → 梵·醺儿 → 台词库中编辑、导入或导出台词。只用插件时无需安装桌面版。
+· 两端都更新至 1.2.0 或更高版本后，同一 Windows 用户可以手动双向收发整本台词库。
+· 先保存并发送，再在另一端接收。核对将被替换的分类后再确认，建议先导出备份。
+
 【卸载】
 · 插件管理里删掉 dsh-fam-pet
 · 删除 %USERPROFILE%\\.dsh\\.dshfam.json 与浏览器 localStorage 里的 dshfam-* 键
