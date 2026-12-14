@@ -7,8 +7,11 @@ mod fullscreen;
 mod instance;
 mod presence;
 mod tray;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{sync::Mutex, thread, time::Duration};
 use tauri::{Manager, WebviewWindow};
+
+static VERIFIED_CURSOR_RECOVERY: AtomicBool = AtomicBool::new(false);
 
 fn verifying() -> bool {
     std::env::args().any(|s| s == "--verify")
@@ -171,7 +174,8 @@ fn report(window: WebviewWindow, mut result: serde_json::Value) {
         return;
     }
     result["tray"] = tray::registered(&window).into();
-    if result["tray"] != true {
+    result["cursorRecovered"] = VERIFIED_CURSOR_RECOVERY.load(Ordering::Relaxed).into();
+    if result["tray"] != true || result["cursorRecovered"] != true {
         result["ok"] = false.into();
     }
     println!("WEBVIEW_TEST {result}");
@@ -209,8 +213,9 @@ fn regions(state: tauri::State<'_, Mutex<Vec<Region>>>, areas: Vec<Region>) {
 // An ignored WebView receives no mousemove. Poll outside it to restore hit testing.
 fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
     let instance = window.state::<instance::Instance>();
-    let mut ignored = true;
+    let mut ignored = Some(true);
     let test = verifying();
+    let mut simulate_unavailable = test;
     let start = std::time::Instant::now();
     let mut suspended = false;
     let mut hidden = false;
@@ -218,7 +223,15 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
     let mut pending = None;
     let mut checked = None;
     loop {
-        let delay = Duration::from_millis(if suspended { 400 } else { 33 });
+        // A locked desktop can reject cursor queries for minutes. Slow down
+        // until they succeed, but still handle tray commands and wake signals.
+        let delay = Duration::from_millis(if suspended {
+            400
+        } else if ignored.is_none() {
+            250
+        } else {
+            33
+        });
         let action = match controls.actions.recv_timeout(delay) {
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) if instance.take_wake() => {
                 Ok(tray::Action::Show)
@@ -244,10 +257,10 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
             && checked.is_none_or(|t: std::time::Instant| t.elapsed() >= Duration::from_millis(350))
         {
             checked = Some(std::time::Instant::now());
-            let Ok(covered) = fullscreen::covered(&window) else {
-                break;
-            };
-            fullscreen = covered;
+            // A transient monitor error must not terminate the input worker.
+            if let Ok(covered) = fullscreen::covered(&window) {
+                fullscreen = covered;
+            }
         }
         // Leaving fullscreen must not undo an explicit hide from the tray.
         let pause = hidden || fullscreen;
@@ -272,12 +285,19 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
                 tray::Action::Toggle | tray::Action::Show => {}
             }
         }
-        let (Ok(cursor), Ok(origin), Ok(scale)) = (
-            window.cursor_position(),
-            window.inner_position(),
-            window.scale_factor(),
-        ) else {
-            break;
+        let sample = if std::mem::take(&mut simulate_unavailable) {
+            None
+        } else {
+            window
+                .cursor_position()
+                .ok()
+                .zip(window.inner_position().ok())
+                .zip(window.scale_factor().ok())
+        };
+        let Some(((cursor, origin), scale)) = sample else {
+            // Keep the last native style. Reapply the desired style on recovery.
+            ignored = None;
+            continue;
         };
         // Exercise the native hit switch without moving the user's mouse.
         let (x, y) = if test {
@@ -294,8 +314,18 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
         };
         let areas = window.state::<Mutex<Vec<Region>>>();
         let next = !areas.lock().unwrap().iter().any(|area| area.hit(x, y));
-        if next != ignored && window.set_ignore_cursor_events(next).is_ok() {
-            ignored = next;
+        if Some(next) != ignored {
+            ignored = window.set_ignore_cursor_events(next).ok().map(|_| next);
+        } else if test && !next {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                GetWindowLongW, GWL_EXSTYLE, WS_EX_TRANSPARENT,
+            };
+            if let Ok(hwnd) = window.hwnd() {
+                let style = unsafe { GetWindowLongW(hwnd.0, GWL_EXSTYLE) } as u32;
+                if style != 0 && style & WS_EX_TRANSPARENT == 0 {
+                    VERIFIED_CURSOR_RECOVERY.store(true, Ordering::Relaxed);
+                }
+            }
         }
     }
 }
