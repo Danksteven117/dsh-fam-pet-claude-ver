@@ -1,7 +1,9 @@
 #![windows_subsystem = "windows"]
 
 mod codex;
+mod drag;
 mod fullscreen;
+mod instance;
 mod presence;
 mod tray;
 use std::{sync::Mutex, thread, time::Duration};
@@ -36,7 +38,8 @@ fn verify_sleep(window: WebviewWindow) {
             }
             thread::sleep(Duration::from_millis(500));
             let hidden = !window.is_visible().unwrap_or(true) && tray::registered(&window);
-            if !tray::test_toggle(&window) {
+            // Exercise the same wake signal as a second launch, not another toggle.
+            if !matches!(instance::Instance::start(true), Ok(None)) {
                 return;
             }
             for _ in 0..50 {
@@ -54,7 +57,12 @@ fn verify_sleep(window: WebviewWindow) {
 
 #[tauri::command]
 fn drag(window: WebviewWindow) -> tauri::Result<()> {
-    window.start_dragging()
+    let target = window.clone();
+    window.run_on_main_thread(move || {
+        if let Ok(hwnd) = target.hwnd() {
+            drag::begin(hwnd.0);
+        }
+    })
 }
 
 // Pin the route to the work area of the monitor where the click occurred.
@@ -199,6 +207,7 @@ fn regions(state: tauri::State<'_, Mutex<Vec<Region>>>, areas: Vec<Region>) {
 
 // An ignored WebView receives no mousemove. Poll outside it to restore hit testing.
 fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
+    let instance = window.state::<instance::Instance>();
     let mut ignored = true;
     let test = verifying();
     let start = std::time::Instant::now();
@@ -209,7 +218,13 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
     let mut checked = None;
     loop {
         let delay = Duration::from_millis(if suspended { 400 } else { 33 });
-        match controls.actions.recv_timeout(delay) {
+        let action = match controls.actions.recv_timeout(delay) {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if instance.take_wake() => {
+                Ok(tray::Action::Show)
+            }
+            other => other,
+        };
+        match action {
             Ok(action) => {
                 hidden = action == tray::Action::Toggle && !hidden;
                 pending = (!hidden).then_some(action);
@@ -253,7 +268,7 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
                 tray::Action::Home => {
                     let _ = window.eval("window.dispatchEvent(new Event('fam-home'))");
                 }
-                tray::Action::Toggle => {}
+                tray::Action::Toggle | tray::Action::Show => {}
             }
         }
         let (Ok(cursor), Ok(origin), Ok(scale)) = (
@@ -300,8 +315,12 @@ fn ready(window: WebviewWindow) -> tauri::Result<bool> {
     Ok(verifying())
 }
 
-fn main() {
+fn main() -> std::io::Result<()> {
+    let Some(instance) = instance::Instance::start(verifying())? else {
+        return Ok(());
+    };
     tauri::Builder::default()
+        .manage(instance)
         .manage(Mutex::new(codex::Monitor::new()))
         .manage(Mutex::new(Vec::<Region>::new()))
         .manage(presence::Feed::default())
@@ -344,4 +363,5 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("Cannot start WebView2");
+    Ok(())
 }

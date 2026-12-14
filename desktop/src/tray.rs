@@ -69,6 +69,7 @@ pub fn registered(window: &WebviewWindow) -> bool {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Action {
+    Show,
     Toggle,
     Settings,
     Home,
