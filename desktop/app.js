@@ -13,7 +13,7 @@ import { createScoot } from '../assets/src/core/scoot.js'
 import manifest from '../assets/src/pet/manifest.json'
 import { createDialogueEditor } from './dialogues.js'
 import { verify } from './verify.js'
-import { createFollower, sources } from './follow.js'
+import { contextChoices, contextOrder, contextTokens, createFollower, sources } from './follow.js'
 import { checkRelease } from '../assets/src/shared/updates.js'
 const RELEASE_API = 'https://api.github.com/repos/Danksteven117/dsh-fam-pet-claude-ver/releases/latest'
 import { version } from './tauri.conf.json'
@@ -31,6 +31,9 @@ const claudeOnlyKey = 'fam-claude-only'
 settings.claudeOnly = localStorage.getItem(claudeOnlyKey) !== '0'
 const quotaDrunkKey = 'fam-quota-drunk'
 settings.quotaDrunk = localStorage.getItem(quotaDrunkKey) === '1'
+const contextKey = 'fam-claude-context'
+const storedContext = localStorage.getItem(contextKey)
+settings.context = Object.hasOwn(contextChoices, storedContext) ? storedContext : 'auto'
 settings.autostart = false
 const anchorRect = () => pet.getBoundingClientRect()
 let summaries = []
@@ -65,7 +68,7 @@ function apply(snapshot, source = null) {
   percent = snapshot?.capacity && snapshot.used != null
     ? Math.min(100, Math.round(100 * snapshot.used / snapshot.capacity)) : null
   status = snapshot ? (source ? sources[source] + ' · ' : '') + (snapshot.running ? '工作中' : '待机') + ' · ' +
-    (percent === null ? '用量未知' : drunkStage(percent).label + ' ' + percent + '%') :
+    (percent === null ? '用量未知' : drunkStage(percent).label + ' ' + percent + '%' + (snapshot.quota ? '（额度）' : '')) :
     (source ? '等待 ' + sources[source] : '等待连接')
   showStatus()
   if (trip && (snapshot?.running || !(percent > 60))) stopScoot()
@@ -87,6 +90,9 @@ function samplePair(pair) {
   summaries = [claudeUsage(claude, limits), deepseekUsage(dsh), codexUsage(codex)]
   if (panel.isOpen) panel.refreshUsage()
   const result = follow(settings.source, codex, dsh, claude, limits, Date.now(), { quotaDrunk: settings.quotaDrunk })
+  // The（额度）mark is for a Claude Code session switched to quota; a claude.ai
+  // tab is always measured by quota and keeps the plain label.
+  if (result.snapshot?.quota && !session) delete result.snapshot.quota
   if (resumed && result.snapshot) result.snapshot.action = null
   if (result.switched || resumed) {
     stopScoot()
@@ -150,6 +156,8 @@ const panel = createPanel({
   getSettings: () => settings, anchorRect, usage, desktop: true,
   titleNote: status,
   sourceLabels: sources,
+  contextLabels: contextChoices,
+  contextOrder,
   hint: '自动跟随正在工作的应用 · 设置自动保存',
   onLines: () => dialogues.open(),
   onChange(patch) {
@@ -158,6 +166,14 @@ const panel = createPanel({
       if (!testing) {
         localStorage.setItem(claudeOnlyKey, patch.claudeOnly ? '1' : '0')
         invoke('claude_only', { enabled: patch.claudeOnly })
+      }
+      return
+    }
+    if (patch.context != null) {
+      if (!testing) {
+        localStorage.setItem(contextKey, patch.context)
+        invoke('claude_context', { tokens: contextTokens(patch.context) })
+        poll()
       }
       return
     }
@@ -414,6 +430,7 @@ async function start() {
     return
   }
   invoke('claude_only', { enabled: settings.claudeOnly })
+  invoke('claude_context', { tokens: contextTokens(settings.context) })
   settings.autostart = await invoke('autostart_get').catch(() => false)
   pollTimer = setTimeout(poll, 1000)
   machine.fire('bow')

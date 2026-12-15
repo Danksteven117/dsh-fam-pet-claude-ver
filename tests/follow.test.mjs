@@ -133,3 +133,18 @@ test('开启「醉度按 5 小时额度」：Code 会话改按 5 小时额度算
   assert.equal(createFollower()('claude', null, null, session, reset, now, on).snapshot.used, 0, '窗口已重置算 0%')
   assert.equal(createFollower()('claude', null, null, session, { note: '凭据过期' }, now, on).snapshot.used, 110_000, '没有额度数据时退回上下文')
 })
+
+test('上下文窗口选项：自动在最前，固定值转成 token 数，未知值按自动；额度醉度带来源标记', async () => {
+  const { contextChoices, contextOrder, contextTokens, quotaDrunk } = await import('../desktop/follow.js')
+  assert.deepEqual(contextOrder, ['auto', '200000', '400000', '1000000'])
+  assert.deepEqual(contextOrder.map(k => contextChoices[k]), ['自动', '200K', '400K', '1M'])
+  assert.equal(contextTokens('auto'), null)
+  assert.equal(contextTokens('400000'), 400000)
+  assert.equal(contextTokens('1000000'), 1000000)
+  assert.equal(contextTokens('123'), null)
+  assert.equal(contextTokens(null), null)
+  const now = 1_800_000_000_000
+  const marked = quotaDrunk({ used: 9, capacity: 200000 }, { fiveHour: { used_percent: 46, resets_at: now / 1000 + 60 } }, now)
+  assert.deepEqual([marked.used, marked.capacity, marked.quota], [46, 100, true])
+  assert.equal(quotaDrunk({ used: 9, capacity: 200000 }, { note: '凭据过期' }, now).quota, undefined, '退回上下文时不标注')
+})

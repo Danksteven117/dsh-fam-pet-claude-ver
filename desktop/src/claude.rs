@@ -11,6 +11,7 @@ mod tests;
 use std::{
     collections::HashMap,
     env,
+    sync::atomic::{AtomicU64, Ordering},
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -85,20 +86,55 @@ pub struct UsageWindow {
 const DEFAULT_CONTEXT: u64 = 200_000;
 const LARGE_CONTEXT: u64 = 1_000_000;
 
-fn context_window(model: Option<&str>, used: u64) -> u64 {
-    if let Some(v) = env::var("FAM_CLAUDE_CONTEXT")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .filter(|v| *v > 0)
-    {
+// Window chosen in the panel; 0 means automatic.
+static PANEL_CONTEXT: AtomicU64 = AtomicU64::new(0);
+
+// Out-of-range or missing values fall back to automatic (0).
+fn panel_value(tokens: Option<u64>) -> u64 {
+    tokens.filter(|t| (1_000..=10_000_000).contains(t)).unwrap_or(0)
+}
+
+pub fn set_context(tokens: Option<u64>) {
+    PANEL_CONTEXT.store(panel_value(tokens), Ordering::Relaxed);
+}
+
+// Model ids carry no window size except an explicit tag such as
+// "claude-sonnet-4-5[1m]" or "...[400k]". Anything else is not trusted.
+fn model_window(model: &str) -> Option<u64> {
+    let tag = model.rsplit_once('[')?.1.strip_suffix(']')?.to_ascii_lowercase();
+    let (digits, scale) = match tag.as_bytes().last()? {
+        b'k' => (&tag[..tag.len() - 1], 1_000),
+        b'm' => (&tag[..tag.len() - 1], 1_000_000),
+        _ => return None,
+    };
+    let value = digits.parse::<u64>().ok()?.checked_mul(scale)?;
+    (1_000..=10_000_000).contains(&value).then_some(value)
+}
+
+// Priority: panel setting > FAM_CLAUDE_CONTEXT > a size tag in the model id >
+// the old guess (200K, or 1M once a single request exceeds 200K).
+fn resolve_context(panel: u64, env: Option<u64>, model: Option<&str>, used: u64) -> u64 {
+    if panel > 0 {
+        return panel;
+    }
+    if let Some(v) = env.filter(|v| *v > 0) {
         return v;
     }
-    // The 1M beta is not marked in transcripts. A prompt above 200K proves it.
-    if model.is_some_and(|m| m.contains("[1m]")) || used > DEFAULT_CONTEXT {
+    if let Some(v) = model.and_then(model_window) {
+        return v.max(used);
+    }
+    if used > DEFAULT_CONTEXT {
         LARGE_CONTEXT
     } else {
         DEFAULT_CONTEXT
     }
+}
+
+fn context_window(model: Option<&str>, used: u64) -> u64 {
+    let env = env::var("FAM_CLAUDE_CONTEXT")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    resolve_context(PANEL_CONTEXT.load(Ordering::Relaxed), env, model, used)
 }
 
 fn rank(action: Option<&'static str>) -> u8 {
@@ -128,6 +164,8 @@ pub struct Snapshot {
     folder: Option<String>,
     #[serde(skip)]
     message_id: Option<String>,
+    #[serde(skip)]
+    model: Option<String>,
     // The last assistant record had text only and no explicit stop reason.
     #[serde(skip)]
     settling: bool,
@@ -255,6 +293,7 @@ impl Snapshot {
                 + usage.output_tokens;
             if used > 0 {
                 self.used = Some(used);
+                self.model.clone_from(&message.model);
                 self.capacity = Some(context_window(message.model.as_deref(), used));
             }
         }
@@ -543,6 +582,10 @@ impl Monitor {
         self.tail.update(&mut file, metadata.len()).ok()?;
         let mut result = self.tail.snapshot.clone();
         result.title = result.label();
+        // Recomputed every poll so a panel change applies without a new reply.
+        result.capacity = result
+            .used
+            .map(|used| context_window(result.model.as_deref(), used));
         let active_at = result.active_at.or_else(|| metadata.modified().ok())?;
         if active_at.elapsed().unwrap_or_default() > IDLE {
             result.running = false;

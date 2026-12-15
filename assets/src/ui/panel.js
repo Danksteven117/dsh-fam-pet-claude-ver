@@ -198,6 +198,7 @@ export function createPanel(opts) {
     toggle('topmost', '始终置顶')
     toggle('claudeOnly', '仅随 Claude 显示')
     toggle('quotaDrunk', '醉度按 5 小时额度')
+    if (opts.contextLabels) segmented('context', '上下文窗口', opts.contextOrder || Object.keys(opts.contextLabels), opts.contextLabels)
     toggle('autostart', '开机自启')
   }
   // 「常驻气泡」与「气泡驻留时长」互斥：常驻开着时滑杆禁用，关掉恢复
@@ -274,7 +275,7 @@ export function createPanel(opts) {
       c.input.checked = !!s[key]
     }
     syncDwellLock()
-    for (const key of ['mirror', 'source']) {
+    for (const key of ['mirror', 'source', 'context']) {
       const seg = controls[key]
       if (!seg) continue
       for (const value of Object.keys(seg.buttons)) {

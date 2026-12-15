@@ -227,3 +227,28 @@ fn limits_merge_sources_and_count_rises_once() {
     assert_eq!(kept.five_hour.unwrap().used_percent, 12.);
     assert_eq!(kept.activity, 1);
 }
+
+#[test]
+fn context_window_priority_panel_then_env_then_model_tag_then_guess() {
+    let sonnet = Some("claude-sonnet-4-5-20250929");
+    assert_eq!(resolve_context(0, None, sonnet, 150_000), 200_000);
+    assert_eq!(resolve_context(0, None, sonnet, 250_000), 1_000_000, "old guess kept");
+    assert_eq!(resolve_context(0, None, Some("claude-sonnet-4-5[1m]"), 5), 1_000_000);
+    assert_eq!(resolve_context(0, None, Some("claude-x[400K]"), 5), 400_000);
+    assert_eq!(resolve_context(0, None, Some("claude-x[400k]"), 450_000), 450_000, "never below what was used");
+    assert_eq!(resolve_context(0, Some(400_000), Some("claude-x[1m]"), 5), 400_000, "env beats the tag");
+    assert_eq!(resolve_context(0, Some(0), sonnet, 5), 200_000, "env 0 is ignored");
+    assert_eq!(resolve_context(400_000, Some(1_000_000), Some("claude-x[1m]"), 250_000), 400_000, "panel wins");
+    for bad in ["claude-sonnet-4-5", "x[1g]", "x[]", "x[k]", "x[99999999999m]", "x[1m"] {
+        assert_eq!(model_window(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn panel_context_values_outside_range_mean_automatic() {
+    assert_eq!(panel_value(Some(400_000)), 400_000);
+    assert_eq!(panel_value(Some(1_000_000)), 1_000_000);
+    assert_eq!(panel_value(None), 0);
+    assert_eq!(panel_value(Some(0)), 0);
+    assert_eq!(panel_value(Some(50_000_000)), 0);
+}

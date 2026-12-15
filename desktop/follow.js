@@ -1,4 +1,11 @@
 export const sources = { auto: '自动', claude: 'Claude', deepseek: 'DeepSeek', codex: 'Codex' }
+// Claude context window choices in the panel; 'auto' leaves it to the desktop side.
+export const contextChoices = { auto: '自动', 200000: '200K', 400000: '400K', 1000000: '1M' }
+// Integer-like keys sort first in Object.keys, so the order is spelled out.
+export const contextOrder = ['auto', '200000', '400000', '1000000']
+export function contextTokens(value) {
+  return value !== 'auto' && Object.hasOwn(contextChoices, value) ? Number(value) : null
+}
 // Preference when several sources are equally eligible and none was followed yet.
 const ORDER = ['deepseek', 'claude', 'codex']
 
@@ -39,7 +46,7 @@ export function quotaDrunk(claude, limits, now = Date.now()) {
   if (!claude || !five) return claude
   const expired = five.resets_at && five.resets_at * 1000 <= now
   const used = expired ? 0 : Number.isFinite(five.used_percent) ? Math.round(five.used_percent) : null
-  return used === null ? claude : { ...claude, used, capacity: 100 }
+  return used === null ? claude : { ...claude, used, capacity: 100, quota: true }
 }
 
 // Update every baseline even while a source is inactive. Never replay its past actions.

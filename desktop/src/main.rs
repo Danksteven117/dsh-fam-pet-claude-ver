@@ -19,6 +19,11 @@ static VERIFIED_CURSOR_RECOVERY: AtomicBool = AtomicBool::new(false);
 static CLAUDE_ONLY: AtomicBool = AtomicBool::new(false);
 
 #[tauri::command]
+fn claude_context(tokens: Option<u64>) {
+    claude::set_context(tokens);
+}
+
+#[tauri::command]
 fn claude_only(enabled: bool) {
     CLAUDE_ONLY.store(enabled && !verifying(), Ordering::Relaxed);
 }
@@ -460,6 +465,7 @@ fn main() -> std::io::Result<()> {
         .invoke_handler(tauri::generate_handler![
             open_release,
             claude_only,
+            claude_context,
             autostart::autostart_get,
             autostart::autostart_set,
             dialogues::read_lines,

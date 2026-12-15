@@ -86,7 +86,7 @@
 
 ## 5. 数据与隐私
 
-点击「检查更新」时，DSH 后端或桌面版会请求 GitHub 的公开接口 `https://api.github.com/repos/ste1lifex/dsh-fam-pet/releases/latest`。版本比较在本机完成，请求不附带本地版本、会话、余额或台词。GitHub 会收到 IP 地址等常规网络信息。点击「发布页」会另行打开 GitHub 网页。
+点击「检查更新」时，DSH 后端或桌面版会请求 GitHub 的公开接口 `https://api.github.com/repos/Danksteven117/dsh-fam-pet-claude-ver/releases/latest`。版本比较在本机完成，请求不附带本地版本、会话、余额或台词。GitHub 会收到 IP 地址等常规网络信息。点击「发布页」会另行打开 GitHub 网页。
 
 本项目没有内置遥测。DSH 插件通过宿主接口获取状态和余额。桌面版在本机处理会话摘要，不调用 OpenAI 或 DeepSeek 的账号接口。桌面版会用本机 Claude Code 的登录令牌查询 Anthropic 的额度接口，见 5.2 节，可用 `FAM_CLAUDE_LIMITS=off` 关闭。
 
