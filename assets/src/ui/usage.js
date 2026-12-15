@@ -13,8 +13,14 @@ export function codexUsage(s, now = Date.now()) {
 }
 
 // Limits are account-wide, so they show even without a live Claude Code session.
+// A window past its reset has started over, so say so instead of a stale number.
+function claudeQuota(window, now) {
+  if (window?.resets_at && window.resets_at * 1000 <= now) return '已重置'
+  return quota(window, now)
+}
+
 export function claudeUsage(s, limits, now = Date.now()) {
-  const metrics = [['5 小时已用', quota(limits?.fiveHour, now)], ['每周已用', quota(limits?.week, now)]]
+  const metrics = [['5 小时已用', claudeQuota(limits?.fiveHour, now)], ['每周已用', claudeQuota(limits?.week, now)]]
   if (limits?.note && !limits.fiveHour && !limits.week) metrics.splice(0, 2, ['额度', limits.note])
   else if (limits?.note) metrics.push(['', limits.note])
   return {

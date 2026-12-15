@@ -87,7 +87,7 @@ test('Claude 额度不依赖会话在线，凭据问题显示提示而非过期�
   assert.equal(offline.online, true)
   assert.equal(offline.title, '聊天')
   assert.equal(offline.metrics[0][1], '42.5%')
-  assert.equal(claudeUsage(null, limits, 3000000).metrics[0][1], '—')
+  assert.equal(claudeUsage(null, limits, 3000000).metrics[0][1], '已重置')
   assert.deepEqual(claudeUsage({ title: 'x' }, { note: '需登录 Claude Code' }).metrics, [['额度', '需登录 Claude Code']])
   assert.equal(claudeUsage(null, { note: '凭据过期' }).online, false)
   assert.equal(claudeUsage(null, { ...limits, note: '查询失败' }, 0).metrics.length, 3)

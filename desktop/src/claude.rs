@@ -852,10 +852,11 @@ fn https_get(_: &str, _: &str, _: &str) -> Result<(u32, Vec<u8>), ()> {
     Err(())
 }
 
-// Poll often while Claude is open so chat shows up within a minute; slow down
-// otherwise. Responses never decide the pace except to back off on errors.
-const BUSY_POLL: Duration = Duration::from_secs(45);
-const IDLE_POLL: Duration = Duration::from_secs(300);
+// The OAuth usage endpoint answers 429 when polled every minute, so stay at a
+// few minutes while Claude is open and back off hard on 429. The browser
+// extension is the fast path for chat; this route is the fallback.
+const BUSY_POLL: Duration = Duration::from_secs(180);
+const IDLE_POLL: Duration = Duration::from_secs(600);
 
 fn fetch_limits() -> (LimitState, Duration) {
     let note = |text| LimitState {
@@ -884,7 +885,7 @@ fn fetch_limits() -> (LimitState, Duration) {
             None => (note("格式未知"), Duration::from_secs(600)),
         },
         Ok((401 | 403, _)) => (note("凭据过期"), Duration::from_secs(120)),
-        Ok((429, _)) => (note("查询过频"), Duration::from_secs(600)),
+        Ok((429, _)) => (note("查询过频"), Duration::from_secs(900)),
         _ => (note("查询失败"), Duration::from_secs(120)),
     }
 }

@@ -15,7 +15,8 @@ function dshAction(now, last) {
 // Chat (web or Desktop) leaves no local transcript. Rising account limits are
 // the only signal: a rise is a drink, a quiet spell after one ends the turn.
 // Without a Code session, she gets drunk on the 5-hour limit instead of context.
-export const CHAT_QUIET_MS = 3 * 60 * 1000
+// Two OAuth polls apart, so one quiet poll does not end a turn.
+export const CHAT_QUIET_MS = 6 * 60 * 1000
 export function chatSnapshot(limits, lastLimits, now = Date.now()) {
   const five = limits?.fiveHour
   if (!five && !limits?.week) return null

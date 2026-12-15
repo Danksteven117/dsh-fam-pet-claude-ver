@@ -121,7 +121,7 @@
 | 进程列表 | 约每 2–5 秒判断一次是否存在 `claude.exe`，用于决定 Claude 是否在线、是否显示桌宠、额度查询频率 |
 | 环境变量 `CLAUDE_CONFIG_DIR` / `FAM_CLAUDE_SESSION` / `FAM_CLAUDE_CONTEXT` / `FAM_CLAUDE_LIMITS` | 自定义 Claude 目录、固定会话、上下文窗口、关闭额度查询（可选） |
 
-**网络请求（Claude 额度）**：Claude 开着时约每 45 秒、否则约每 5 分钟用 WinHTTP 向 `https://api.anthropic.com/api/oauth/usage` 发送一次 GET，携带 `Authorization: Bearer <令牌>`。只解析 `five_hour` 与 `seven_day` 的使用率和重置时间。禁止重定向与 Cookie，令牌不写日志、不进入 WebView。
+**网络请求（Claude 额度）**：Claude 开着时约每 3 分钟、否则约每 10 分钟（被限流时 15 分钟）用 WinHTTP 向 `https://api.anthropic.com/api/oauth/usage` 发送一次 GET，携带 `Authorization: Bearer <令牌>`。只解析 `five_hour` 与 `seven_day` 的使用率和重置时间。禁止重定向与 Cookie，令牌不写日志、不进入 WebView。
 
 - 启动或切换会话时只读取文件**末尾最多 2 MiB**；之后每 5 秒按修改时间与大小挑选会话，每秒增量读取。
 - 日志行可能包含对话正文、命令或工具输出。解析时忽略这些字段，不把它们交给桌面界面或另行保存。Claude 记录中仅检查用户文字是否以 `[Request interrupted by user` 开头来识别打断。
