@@ -72,6 +72,7 @@ pub enum Action {
     Show,
     Toggle,
     Settings,
+    Updates,
     Home,
 }
 
@@ -88,10 +89,11 @@ pub fn install(window: &WebviewWindow) -> tauri::Result<Controls> {
         .ok_or_else(|| std::io::Error::other("Missing tray icon"))?;
     let toggle = MenuItem::with_id(app, "toggle", "隐藏醺儿", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
+    let updates = MenuItem::with_id(app, "updates", "检查更新", true, None::<&str>)?;
     let home = MenuItem::with_id(app, "home", "归位", true, None::<&str>)?;
     let exit = MenuItem::with_id(app, "exit", "退出", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&toggle, &settings, &home, &separator, &exit])?;
+    let menu = Menu::with_items(app, &[&toggle, &settings, &updates, &home, &separator, &exit])?;
     let (tx, actions) = channel();
     let click = tx.clone();
     if crate::verifying() {
@@ -118,6 +120,7 @@ pub fn install(window: &WebviewWindow) -> tauri::Result<Controls> {
             let action = match event.id().as_ref() {
                 "toggle" => Action::Toggle,
                 "settings" => Action::Settings,
+                "updates" => Action::Updates,
                 "home" => Action::Home,
                 "exit" => {
                     if let Some(win) = app.get_webview_window(&label) {

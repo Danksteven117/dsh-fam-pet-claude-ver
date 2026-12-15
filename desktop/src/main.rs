@@ -164,6 +164,26 @@ fn arrange(
 }
 
 #[tauri::command]
+fn open_release() -> Result<(), String> {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    let result = unsafe {
+        ShellExecuteW(
+            null_mut(),
+            windows_sys::w!("open"),
+            windows_sys::w!("https://github.com/ste1lifex/dsh-fam-pet/releases/latest"),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result as isize <= 32 {
+        return Err("无法打开浏览器".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn quit(window: WebviewWindow) -> tauri::Result<()> {
     window.close()
 }
@@ -279,6 +299,9 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
                 tray::Action::Settings => {
                     let _ = window.eval("window.dispatchEvent(new Event('fam-settings'))");
                 }
+                tray::Action::Updates => {
+                    let _ = window.eval("window.dispatchEvent(new Event('fam-updates'))");
+                }
                 tray::Action::Home => {
                     let _ = window.eval("window.dispatchEvent(new Event('fam-home'))");
                 }
@@ -380,6 +403,7 @@ fn main() -> std::io::Result<()> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            open_release,
             dialogues::read_lines,
             dialogues::write_lines,
             sample,

@@ -152,13 +152,18 @@ fn dsh_plugin_round_trip_on_isolated_pipe() {
             "--input-type=module",
             "-e",
             r#"
-            import {desktopActive, desktopSnapshot} from '../lib/desktop.js'
-            const data = desktopSnapshot({
+            import {desktopActive, createDesktopBridge} from '../lib/desktop.js'
+            const runtime = {
               workMode:'thinking', tools:{ok:2,fail:0}, errors:{count:0},
               spend:{tokensToday:999,today:4.66}, compaction:{seq:3}, turnEndSeq:1,
               balance:{ok:true,total:64.12,currency:'CNY'},period:'valley',
-            }, '67', encodeURIComponent('本地会话'))
-            if (!await desktopActive(data)) process.exitCode = 1
+            }
+            let time = 0
+            const bridge = createDesktopBridge({runtime, rollDay() {}},
+              data => time ? desktopActive(data) : false, () => time)
+            await bridge.fromPage('67', encodeURIComponent('本地会话'))
+            time = 8000
+            if (!await bridge.tick()) process.exitCode = 1
         "#,
         ])
         .status()

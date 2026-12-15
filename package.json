@@ -1,6 +1,6 @@
 {
   "name": "dsh-fam-pet",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "description": "把《酒鬼女神的酒诡》里的万魔殿迎宾酒魔梵·醺儿请进 DeepSeek Harness —— 随上下文同步醉度与动画、可拖拽互动与花费余额播报",
   "type": "module",
   "main": "lib/index.js",

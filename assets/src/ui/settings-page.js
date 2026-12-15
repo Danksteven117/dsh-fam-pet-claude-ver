@@ -8,6 +8,7 @@
 
 import { DIALOGUE_KEYS, normalizeDialogues } from '../shared/protocol.js'
 import { CONFIG_URL } from '../core/env.js'
+import { RELEASE_PAGE } from '../shared/updates.js'
 import { BUILTIN, POOL_LABELS, mergeLines } from '../pet/lines.js'
 import { MAX_BYTES, parsePools, planImport, readPools } from '../shared/dialogues.js'
 
@@ -69,6 +70,20 @@ export function makeSettingsSection(React) {
 
   return function SettingsSection() {
     const [config, setConfig] = React.useState(null)
+    const [update, setUpdate] = React.useState('')
+    async function checkUpdates() {
+      setUpdate('正在查询 GitHub…')
+      try {
+        const res = await fetch(CONFIG_URL, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Fam-Updates': '1' },
+          body: JSON.stringify({ action: 'checkUpdates' }),
+        })
+        if (!res.ok) throw Error()
+        setUpdate((await res.json()).message)
+      } catch {
+        setUpdate('检查失败，请稍后重试或查看发布页')
+      }
+    }
     const [draft, setDraft] = React.useState({})
     const [pool, setPool] = React.useState('idle')
     const [text, setText] = React.useState('')
@@ -233,6 +248,12 @@ export function makeSettingsSection(React) {
 
     return h('div', { id: 'dshfam-settings', style: S.wrap },
       h('style', { key: 'css' }, FOCUS_CSS),
+      h('div', { style: S.card, key: 'updates' },
+        h('div', { style: S.row },
+          h('span', { style: S.title }, '梵·醺儿' + (config?.pluginVersion ? ' v' + config.pluginVersion : '')),
+          h('button', { type: 'button', style: S.btn, disabled: !config || update === '正在查询 GitHub…', onClick: checkUpdates }, '检查更新'),
+          h('a', { href: RELEASE_PAGE, target: '_blank', rel: 'noreferrer', style: S.btn }, '发布页')),
+        h('div', { style: S.hint, 'aria-live': 'polite' }, update || '手动检查 GitHub 正式版，不会自动安装。')),
 
       h('div', { style: S.card, key: 'params' },
         h('div', { style: S.title }, '万魔殿酒局与计价'),

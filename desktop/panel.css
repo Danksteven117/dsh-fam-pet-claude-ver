@@ -22,8 +22,12 @@
 #dshfam-panel .seg[data-key="source"] button { font: 600 12px/21px system-ui, sans-serif }
 #dshfam-panel .acts { margin-top: 13px }
 #dshfam-panel .hint { font-size: 12px; color: #e2c1d2; text-align: center }
+#dshfam-panel .updates { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 7px; font-size: 12px; color: #ffd1e6 }
+#dshfam-panel .updates button { cursor: pointer; background: #522640; border: 1px solid #ae6b90; border-radius: 5px; color: #fff; padding: 3px 9px }
+#dshfam-panel .updates button:hover { background: #863961 }
+#dshfam-panel .updates output:not(:empty) { flex-basis: 100%; text-align: center }
 #dshfam-panel:not([data-lines]) > .line-editor,
-#dshfam-panel[data-lines] > :not(.line-editor) { display: none }
+#dshfam-panel[data-lines] > :not(.line-editor):not(.updates) { display: none }
 .line-editor select, .line-editor textarea, .line-editor button {
   box-sizing: border-box; border: 1px solid #8c536f; border-radius: 7px;
   color: #fff0f7; background: #392338; padding: 6px; font: inherit;

@@ -14,6 +14,8 @@ import manifest from '../assets/src/pet/manifest.json'
 import { createDialogueEditor } from './dialogues.js'
 import { verify } from './verify.js'
 import { createFollower, sources } from './follow.js'
+import { checkRelease } from '../assets/src/shared/updates.js'
+import { version } from './tauri.conf.json'
 
 const { invoke } = window.__TAURI__.core
 const pet = document.getElementById('pet')
@@ -176,6 +178,33 @@ const panel = createPanel({
 })
 
 const dialogues = createDialogueEditor(panel.element, invoke)
+const updates = document.createElement('div')
+updates.className = 'updates'
+updates.innerHTML = '<span></span><button>检查更新</button><button>发布页</button><output aria-live="polite"></output>'
+updates.querySelector('span').textContent = 'v' + version
+panel.element.append(updates)
+const [check, release] = updates.querySelectorAll('button')
+const message = updates.querySelector('output')
+async function checkUpdates() {
+  updates.scrollIntoView({ block: 'nearest' })
+  if (check.disabled) return
+  check.disabled = true
+  message.textContent = '正在查询 GitHub…'
+  try {
+    message.textContent = await checkRelease(version)
+  } catch {
+    message.textContent = '检查失败，请稍后重试或查看发布页'
+  } finally {
+    check.disabled = false
+    if (panel.isOpen) updates.scrollIntoView({ block: 'nearest' })
+  }
+}
+check.onclick = checkUpdates
+release.onclick = () => invoke('open_release').catch(() => { message.textContent = '无法打开浏览器' })
+window.addEventListener('fam-updates', async () => {
+  await toggleMenu(true)
+  checkUpdates()
+})
 
 function paint() {
   flipped = settings.mirror === 'always' || (settings.mirror === 'auto' && onRight)

@@ -156,17 +156,38 @@ export async function verify({ player, machine, manifest, apply, snapshot, mask,
   window.addEventListener('fam-verified-visible', () => { visibleAgain = true }, { once: true })
   await invoke('verify_sleep')
   await waitFor(() => visibleAgain, 'Native hide/show failed')
+  // The native window can be visible before WebView2 presents the incoming clip.
+  await waitFor(() => !player.isPaused && !player.video.paused, 'Playback did not resume')
   const resumed = !player.isPaused && !player.video.paused
   const stationary = beforeOpen.every((v,i) => whileOpen[i] === v && afterClose[i] === v)
   const summaryStayed = checkRows(editor)
   const scoot = await verifyScoot({ machine, interact, apply, samplePair, settings, anchor, toggleMenu, bubble })
-  const ok = library && buttons.join(',') === '台词库,归位,退出,完成' && !panel.isOpen && scoot.ok && usage && onlyUsage && onlyTitle && summary && summaryStayed && privateBubble && !lowered && raised && paused && resumed &&
+  const updates = await verifyUpdates(panel, toggleMenu)
+  const ok = updates && library && buttons.join(',') === '台词库,归位,退出,完成' && !panel.isOpen && scoot.ok && usage && onlyUsage && onlyTitle && summary && summaryStayed && privateBubble && !lowered && raised && paused && resumed &&
     selected && stationary && styled && controls && updated && problems.length === 0 && mask.includes(0) && mask.includes(1) &&
     states.join(',') === 'lean,idle_b2,idle_c3,deal_b,compaction,lean,drink'
   return { ok, styled, controls, updated, selected, stationary, beforeOpen, whileOpen, afterClose, decoded, problems, states, runtime: navigator.userAgent,
-    library, usage, onlyUsage, onlyTitle, summary, privateBubble, lowered, raised, paused, resumed, visibleAgain, scoot, buttons,
+    updates, library, usage, onlyUsage, onlyTitle, summary, privateBubble, lowered, raised, paused, resumed, visibleAgain, scoot, buttons,
     hasTitle: !!snapshot?.title, hasFiveHour: !!snapshot?.fiveHour, hasWeek: !!snapshot?.week,
     used: snapshot?.used, capacity: snapshot?.capacity, running: snapshot?.running }
+}
+
+async function verifyUpdates(panel, toggleMenu) {
+  const original = window.fetch
+  const output = panel.element.querySelector('.updates output')
+  try {
+    window.fetch = async () => ({ ok: true, json: async () => ({ tag_name: 'v999.0.0' }) })
+    window.dispatchEvent(new Event('fam-updates'))
+    await waitFor(() => output.textContent.includes('v999.0.0'), 'Tray update check failed')
+    if (!panel.isOpen || !output.offsetHeight) return false
+    window.fetch = async () => ({ ok: false })
+    panel.element.querySelector('.updates button').click()
+    await waitFor(() => output.textContent.includes('检查失败'), 'Update error missing')
+    return true
+  } finally {
+    window.fetch = original
+    await toggleMenu(false)
+  }
 }
 
 async function verifyScoot({ machine, interact, apply, samplePair, settings, anchor, toggleMenu, bubble }) {

@@ -60,16 +60,28 @@ test('DSH 保存后重新加载、拒绝过期版本、恢复默认并保留其�
     effect: start => t.after(start()),
     webServer: { register(route) { handlers.set(route.path, route.handler); return () => {} } },
   }
-  createRoutes({ ctx, store, assetRoot: dshHome })
-  async function config(body) {
+  createRoutes({ ctx, store, assetRoot: dshHome, version: '1.2.2' })
+  async function config(body, headers = {}) {
     const req = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : [])
-    req.headers = { host: 'localhost' }
+    req.headers = { host: 'localhost', ...headers }
     req.method = body ? 'PUT' : 'GET'
     const res = { setHeader() {}, end(data) { this.body = data } }
     await handlers.get('/dsh-fam/config')(req, res)
     return res.statusCode === 200 ? JSON.parse(res.body) : res.statusCode
   }
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++
+    return { ok: true, json: async () => ({ tag_name: 'v1.3.0' }) }
+  })
   const initial = await config()
+  assert.equal(initial.pluginVersion, '1.2.2')
+  assert.equal(await config({ action: 'checkUpdates' }), 403)
+  assert.equal(calls, 0)
+  const checked = await config({ action: 'checkUpdates' }, { 'x-fam-updates': '1' })
+  assert.equal(checked.message, '发现新版 v1.3.0')
+  assert.equal(calls, 1)
+  assert.equal((await config()).linesRevision, initial.linesRevision)
   const update = { linesRevision: initial.linesRevision, settings: { lowThreshold: 27, dialogues: { idle: ['自定义'] } } }
   const saved = await config(update)
   assert.deepEqual(saved.settings.dialogues.idle, ['自定义'])
