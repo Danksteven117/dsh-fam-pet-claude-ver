@@ -120,3 +120,16 @@ test('Claude 聊天没有本地记录：额度上涨就喝一口，安静 3 分�
   assert.equal(chatSnapshot({ fiveHour: { used_percent: 50, resets_at: 1 } }, null, now).used, null, '额度过了重置时间不算醉度')
   assert.equal(chatSnapshot({ note: '需登录 Claude Code' }, null, now), null)
 })
+
+test('开启「醉度按 5 小时额度」：Code 会话改按 5 小时额度算醉度，动作和工作状态不变', () => {
+  const now = 1_800_000_000_000
+  const session = { running: true, used: 110_000, capacity: 400_000, action: 'drink', title: 'x' }
+  const limits = { fiveHour: { used_percent: 4.4, resets_at: now / 1000 + 3600 }, week: { used_percent: 10 } }
+  const on = { quotaDrunk: true }
+  const s = createFollower()('claude', null, null, session, limits, now, on).snapshot
+  assert.deepEqual([s.used, s.capacity, s.running, s.title], [4, 100, true, 'x'])
+  assert.equal(createFollower()('claude', null, null, session, limits, now).snapshot.used, 110_000, '默认仍按上下文')
+  const reset = { fiveHour: { used_percent: 80, resets_at: now / 1000 - 1 } }
+  assert.equal(createFollower()('claude', null, null, session, reset, now, on).snapshot.used, 0, '窗口已重置算 0%')
+  assert.equal(createFollower()('claude', null, null, session, { note: '凭据过期' }, now, on).snapshot.used, 110_000, '没有额度数据时退回上下文')
+})

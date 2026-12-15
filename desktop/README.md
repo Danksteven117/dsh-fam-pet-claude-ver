@@ -93,6 +93,7 @@
 
 - 每 5 秒挑选最近增长的主会话日志，跳过 `subagents` 目录和 `agent-*.jsonl` 子代理日志，每秒增量读取。日志 30 分钟内有增长，或本机正在运行 `claude.exe`（Claude 桌面端或 Claude Code）时视为在线。可设置环境变量 `FAM_CLAUDE_SESSION` 为会话 ID（文件名）固定追踪。
 - 动作映射：发送提示 → 思考，每个新回复 → 喝酒，工具报错 → 呕吐，回复结束 → 干杯，`[Request interrupted by user]` → 打断，自动或手动 `/compact` → 压缩。没有明确结束标记的纯文字回复在日志静止 4 秒后视为结束。
+- 右键面板的「醉度按 5 小时额度」（默认关闭）让 Code 会话也按 5 小时额度（Claude 的「当前会话」用量）计算醉度，动作照常按会话记录触发。窗口过了重置时间算 0%，查不到额度时仍按上下文。
 - 上下文窗口默认 200K，单次请求超过 200K 时自动按 1M 计。可用环境变量 `FAM_CLAUDE_CONTEXT` 指定，例如 `1000000`。
 - 会话名优先取 `/rename` 设置的名称，其次是 Claude Code 生成的摘要，最后是项目文件夹名。
 - **额度**：读取 `.credentials.json` 里 Claude Code 的登录令牌，约每 2 分钟请求一次 `https://api.anthropic.com/api/oauth/usage`（Claude Code `/usage` 使用的接口，并非公开文档接口，格式可能变化）。令牌只读，不刷新、不写回、不记录，也不交给界面；请求禁止重定向和 Cookie。令牌过期时显示「凭据过期」，在 Claude Code 里随便发一条消息让它刷新即可。设置环境变量 `FAM_CLAUDE_LIMITS=off` 可完全关闭额度查询。

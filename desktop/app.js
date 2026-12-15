@@ -29,6 +29,8 @@ settings.source = Object.hasOwn(sources, storedSource) ? storedSource : 'auto'
 // Desktop-only switches live outside the shared settings schema.
 const claudeOnlyKey = 'fam-claude-only'
 settings.claudeOnly = localStorage.getItem(claudeOnlyKey) !== '0'
+const quotaDrunkKey = 'fam-quota-drunk'
+settings.quotaDrunk = localStorage.getItem(quotaDrunkKey) === '1'
 settings.autostart = false
 const anchorRect = () => pet.getBoundingClientRect()
 let summaries = []
@@ -84,7 +86,7 @@ function samplePair(pair) {
   const claude = session || page
   summaries = [claudeUsage(claude, limits), deepseekUsage(dsh), codexUsage(codex)]
   if (panel.isOpen) panel.refreshUsage()
-  const result = follow(settings.source, codex, dsh, claude, limits)
+  const result = follow(settings.source, codex, dsh, claude, limits, Date.now(), { quotaDrunk: settings.quotaDrunk })
   if (resumed && result.snapshot) result.snapshot.action = null
   if (result.switched || resumed) {
     stopScoot()
@@ -156,6 +158,13 @@ const panel = createPanel({
       if (!testing) {
         localStorage.setItem(claudeOnlyKey, patch.claudeOnly ? '1' : '0')
         invoke('claude_only', { enabled: patch.claudeOnly })
+      }
+      return
+    }
+    if (patch.quotaDrunk != null) {
+      if (!testing) {
+        localStorage.setItem(quotaDrunkKey, patch.quotaDrunk ? '1' : '0')
+        poll()
       }
       return
     }

@@ -31,19 +31,30 @@ export function chatSnapshot(limits, lastLimits, now = Date.now()) {
   return { title: 'Claude 聊天', used, capacity: used === null ? null : 100, running, action }
 }
 
+// Optional setting: a Claude Code session gets drunk on the 5-hour limit
+// (Claude's "current session" usage) instead of its context. A window past its
+// reset time counts as 0%; with no quota data at all, context still applies.
+export function quotaDrunk(claude, limits, now = Date.now()) {
+  const five = limits?.fiveHour
+  if (!claude || !five) return claude
+  const expired = five.resets_at && five.resets_at * 1000 <= now
+  const used = expired ? 0 : Number.isFinite(five.used_percent) ? Math.round(five.used_percent) : null
+  return used === null ? claude : { ...claude, used, capacity: 100 }
+}
+
 // Update every baseline even while a source is inactive. Never replay its past actions.
 export function createFollower() {
   let previous = null
   let lastDSH = null
   let lastLimits = null
-  return function follow(mode, codex, dsh, claude = null, limits = null, now = Date.now()) {
+  return function follow(mode, codex, dsh, claude = null, limits = null, now = Date.now(), opts = {}) {
     const action = dsh && dshAction(dsh, lastDSH)
     const chat = chatSnapshot(limits, lastLimits, now)
     lastLimits = limits && { activity: limits.activity || 0, running: !!chat?.running }
     const online = {
       deepseek: dsh ? { running: dsh.running, action } : null,
       // A live Claude Code session is richer; chat only fills in without one.
-      claude: claude || chat,
+      claude: (opts.quotaDrunk ? quotaDrunk(claude, limits, now) : claude) || chat,
       codex: codex || null,
     }
     let source = mode
