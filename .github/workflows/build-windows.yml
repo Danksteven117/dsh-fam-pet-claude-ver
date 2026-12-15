@@ -1,0 +1,70 @@
+# Build the Windows desktop pet in the cloud. Download the zip from the run's
+# "Artifacts" section: Actions → Build Windows desktop → latest run.
+name: Build Windows desktop
+
+on:
+  push:
+    branches: [main, claude-support]
+    paths:
+      - 'desktop/**'
+      - 'assets/**'
+      - 'tests/**'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - name: Install JS and icon tooling
+        run: |
+          npm install --no-package-lock
+          python -m pip install --disable-pip-version-check pillow
+
+      - name: Build frontend
+        run: node desktop/build.mjs
+
+      - name: Node tests
+        run: npm test
+
+      - name: Rust tests
+        run: cargo test --locked --manifest-path desktop/Cargo.toml
+
+      - name: Build release exe
+        run: cargo build --release --locked --manifest-path desktop/Cargo.toml
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "dist/FemmeSoule"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item desktop/target/release/femme-soule.exe "$out/FemmeSoule.exe"
+          Get-ChildItem desktop/target/release -Recurse -Filter WebView2Loader.dll |
+            Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName $out }
+          Copy-Item README.md, NOTICE.md, LICENSE -Destination $out
+          Copy-Item desktop/README.md "$out/desktop-README.md"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FemmeSoule-claude-win64
+          path: dist/FemmeSoule
+          retention-days: 30
