@@ -434,7 +434,7 @@ fn latest(
 }
 
 #[cfg(windows)]
-fn claude_process() -> bool {
+pub fn claude_process() -> bool {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
         System::Diagnostics::ToolHelp::{
@@ -468,7 +468,7 @@ fn claude_process() -> bool {
     }
 }
 #[cfg(not(windows))]
-fn claude_process() -> bool {
+pub fn claude_process() -> bool {
     false
 }
 
@@ -565,6 +565,34 @@ pub struct LimitState {
     week: Option<UsageWindow>,
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<&'static str>,
+    // Chat leaves no local transcript. A rising quota is the only sign of it:
+    // `activity` counts observed rises, `active_at` is the last one (unix secs).
+    activity: u64,
+    active_at: Option<i64>,
+}
+
+fn used(w: &Option<UsageWindow>) -> Option<(f64, Option<i64>)> {
+    w.as_ref().map(|w| (w.used_percent, w.resets_at))
+}
+
+// Either window going up within the same reset period means Claude was used.
+fn rose(prev: &LimitState, next: &LimitState) -> bool {
+    let up = |a: Option<(f64, Option<i64>)>, b: Option<(f64, Option<i64>)>| match (a, b) {
+        (Some((a, ra)), Some((b, rb))) => {
+            let same = match (ra, rb) {
+                (Some(x), Some(y)) => (x - y).abs() < 600,
+                _ => true,
+            };
+            if same {
+                b > a + 1e-9
+            } else {
+                // A fresh window that is already above zero was used just now.
+                rb > ra && b > 0.
+            }
+        }
+        _ => false,
+    };
+    up(used(&prev.five_hour), used(&next.five_hour)) || up(used(&prev.week), used(&next.week))
 }
 
 #[derive(Default, Clone)]
@@ -648,7 +676,7 @@ fn parse_usage(data: &[u8]) -> Option<LimitState> {
     Some(LimitState {
         five_hour: window(usage.five_hour, 300),
         week: window(usage.seven_day, 10080),
-        note: None,
+        ..Default::default()
     })
 }
 
@@ -769,6 +797,11 @@ fn https_get(_: &str, _: &str, _: &str) -> Result<(u32, Vec<u8>), ()> {
     Err(())
 }
 
+// Poll often while Claude is open so chat shows up within a minute; slow down
+// otherwise. Responses never decide the pace except to back off on errors.
+const BUSY_POLL: Duration = Duration::from_secs(45);
+const IDLE_POLL: Duration = Duration::from_secs(300);
+
 fn fetch_limits() -> (LimitState, Duration) {
     let note = |text| LimitState {
         note: Some(text),
@@ -792,7 +825,7 @@ fn fetch_limits() -> (LimitState, Duration) {
     drop(token);
     match https_get("api.anthropic.com", "/api/oauth/usage", &headers) {
         Ok((200, body)) => match parse_usage(&body) {
-            Some(state) => (state, Duration::from_secs(120)),
+            Some(state) => (state, BUSY_POLL),
             None => (note("格式未知"), Duration::from_secs(600)),
         },
         Ok((401 | 403, _)) => (note("凭据过期"), Duration::from_secs(120)),
@@ -805,17 +838,32 @@ pub fn watch_limits(limits: Limits) {
     if env::var("FAM_CLAUDE_LIMITS").is_ok_and(|v| v == "0" || v.eq_ignore_ascii_case("off")) {
         return;
     }
+    let mut last_good: Option<LimitState> = None;
+    let (mut activity, mut active_at) = (0, None);
     loop {
         let (mut state, wait) = fetch_limits();
-        // Keep the last good numbers through a transient failure; the frontend
-        // still hides each window once its reset time has passed.
-        if matches!(state.note, Some("查询失败" | "查询过频")) {
-            if let Some(prev) = limits.latest() {
-                state.five_hour = prev.five_hour;
-                state.week = prev.week;
+        if state.note.is_none() {
+            if last_good.as_ref().is_some_and(|prev| rose(prev, &state)) {
+                activity += 1;
+                active_at = Some(OffsetDateTime::now_utc().unix_timestamp());
+            }
+            last_good = Some(state.clone());
+        } else if matches!(state.note, Some("查询失败" | "查询过频")) {
+            // Keep the last good numbers through a transient failure; the
+            // frontend still hides each window once its reset time has passed.
+            if let Some(prev) = &last_good {
+                state.five_hour = prev.five_hour.clone();
+                state.week = prev.week.clone();
             }
         }
+        state.activity = activity;
+        state.active_at = active_at;
         limits.set(state);
+        let wait = if wait == BUSY_POLL && !claude_process() {
+            IDLE_POLL
+        } else {
+            wait
+        };
         std::thread::sleep(wait);
     }
 }

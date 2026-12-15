@@ -15,6 +15,7 @@ import { createDialogueEditor } from './dialogues.js'
 import { verify } from './verify.js'
 import { createFollower, sources } from './follow.js'
 import { checkRelease } from '../assets/src/shared/updates.js'
+const RELEASE_API = 'https://api.github.com/repos/Danksteven117/dsh-fam-pet-claude-ver/releases/latest'
 import { version } from './tauri.conf.json'
 
 const { invoke } = window.__TAURI__.core
@@ -25,6 +26,10 @@ const follow = createFollower()
 const sourceKey = 'fam-desktop-source'
 const storedSource = localStorage.getItem(sourceKey)
 settings.source = Object.hasOwn(sources, storedSource) ? storedSource : 'auto'
+// Desktop-only switches live outside the shared settings schema.
+const claudeOnlyKey = 'fam-claude-only'
+settings.claudeOnly = localStorage.getItem(claudeOnlyKey) !== '0'
+settings.autostart = false
 const anchorRect = () => pet.getBoundingClientRect()
 let summaries = []
 const usage = () => summaries
@@ -76,7 +81,7 @@ function samplePair(pair) {
   const [codex, dsh, claude = null, limits = null] = pair
   summaries = [claudeUsage(claude, limits), deepseekUsage(dsh), codexUsage(codex)]
   if (panel.isOpen) panel.refreshUsage()
-  const result = follow(settings.source, codex, dsh, claude)
+  const result = follow(settings.source, codex, dsh, claude, limits)
   if (resumed && result.snapshot) result.snapshot.action = null
   if (result.switched || resumed) {
     stopScoot()
@@ -144,6 +149,24 @@ const panel = createPanel({
   onLines: () => dialogues.open(),
   onChange(patch) {
     Object.assign(settings, patch)
+    if (patch.claudeOnly != null) {
+      if (!testing) {
+        localStorage.setItem(claudeOnlyKey, patch.claudeOnly ? '1' : '0')
+        invoke('claude_only', { enabled: patch.claudeOnly })
+      }
+      return
+    }
+    if (patch.autostart != null) {
+      if (testing) return
+      invoke('autostart_set', { enabled: patch.autostart })
+        .then(on => { settings.autostart = on })
+        .catch(error => {
+          settings.autostart = !patch.autostart
+          message.textContent = String(error)
+        })
+        .finally(() => panel.sync())
+      return
+    }
     if (patch.source) {
       if (!testing) {
         localStorage.setItem(sourceKey, patch.source)
@@ -191,7 +214,7 @@ async function checkUpdates() {
   check.disabled = true
   message.textContent = '正在查询 GitHub…'
   try {
-    message.textContent = await checkRelease(version)
+    message.textContent = await checkRelease(version, fetch, RELEASE_API)
   } catch {
     message.textContent = '检查失败，请稍后重试或查看发布页'
   } finally {
@@ -378,6 +401,8 @@ async function start() {
     await invoke('report', { result })
     return
   }
+  invoke('claude_only', { enabled: settings.claudeOnly })
+  settings.autostart = await invoke('autostart_get').catch(() => false)
   pollTimer = setTimeout(poll, 1000)
   machine.fire('bow')
   say('idle')

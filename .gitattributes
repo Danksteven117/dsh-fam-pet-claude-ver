@@ -6,3 +6,7 @@
 *.jpg  binary
 *.gif  binary
 *.woff2 binary
+
+# Windows 脚本保持 CRLF
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

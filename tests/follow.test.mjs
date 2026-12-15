@@ -85,11 +85,38 @@ test('Claude 额度不依赖会话在线，凭据问题显示提示而非过期�
   const limits = { fiveHour: { used_percent: 42.46, resets_at: 2000 }, week: { used_percent: 9 } }
   const offline = claudeUsage(null, limits, 0)
   assert.equal(offline.online, true)
-  assert.equal(offline.title, '未在会话中')
+  assert.equal(offline.title, '聊天')
   assert.equal(offline.metrics[0][1], '42.5%')
   assert.equal(claudeUsage(null, limits, 3000000).metrics[0][1], '—')
   assert.deepEqual(claudeUsage({ title: 'x' }, { note: '需登录 Claude Code' }).metrics, [['额度', '需登录 Claude Code']])
   assert.equal(claudeUsage(null, { note: '凭据过期' }).online, false)
   assert.equal(claudeUsage(null, { ...limits, note: '查询失败' }, 0).metrics.length, 3)
   assert.equal(claudeUsage(null, null).online, false)
+})
+
+test('Claude 聊天没有本地记录：额度上涨就喝一口，安静 3 分钟后干杯，醉度按 5 小时额度', async () => {
+  const { chatSnapshot, CHAT_QUIET_MS } = await import('../desktop/follow.js')
+  const now = 1_800_000_000_000
+  const base = { fiveHour: { used_percent: 41.6, resets_at: now / 1000 + 3600 }, week: { used_percent: 9 }, activity: 2, activeAt: null }
+  const follow = createFollower()
+  const first = follow('auto', null, null, null, base, now)
+  assert.equal(first.source, 'claude')
+  assert.equal(first.snapshot.used, 42)
+  assert.equal(first.snapshot.capacity, 100)
+  assert.equal(first.snapshot.running, false)
+  assert.equal(first.snapshot.action, null, '启动时不补播')
+  const sip = { ...base, activity: 3, activeAt: now / 1000 }
+  const drinking = follow('auto', null, null, null, sip, now + 1000)
+  assert.equal(drinking.snapshot.action, 'drink')
+  assert.equal(drinking.snapshot.running, true)
+  assert.equal(follow('auto', null, null, null, sip, now + 2000).snapshot.action, null)
+  const done = follow('auto', null, null, null, sip, now + CHAT_QUIET_MS + 1000)
+  assert.equal(done.snapshot.action, 'cheer')
+  assert.equal(done.snapshot.running, false)
+  // 有 Claude Code 会话时以会话为准，但额度基线继续更新，之后不补播
+  const session = { running: false, used: 1000, capacity: 200000 }
+  assert.equal(follow('claude', null, null, session, { ...sip, activity: 4 }, now).snapshot.used, 1000)
+  assert.equal(follow('claude', null, null, null, { ...sip, activity: 4 }, now).snapshot.action, null)
+  assert.equal(chatSnapshot({ fiveHour: { used_percent: 50, resets_at: 1 } }, null, now).used, null, '额度过了重置时间不算醉度')
+  assert.equal(chatSnapshot({ note: '需登录 Claude Code' }, null, now), null)
 })

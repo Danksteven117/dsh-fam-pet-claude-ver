@@ -26,7 +26,7 @@
 | 想在哪里用 | 怎么开始 | 会跟随什么 |
 |---|---|---|
 | DSH 聊天界面 | 在「插件 → Add plugin」输入 `https://github.com/ste1lifex/dsh-fam-pet` | 当前激活的 DSH 会话 |
-| Windows 桌面 | 按[桌面版说明](desktop/README.md)从源码构建（原作者 Releases 中的版本不含 Claude 支持），双击 `FemmeSoule.exe`（需要 WebView2） | 本机 Claude（Claude Code / Claude 桌面端的 Code）、Codex、DSH，或在它们之间自动切换 |
+| Windows 桌面 | 在本仓库 [Releases](https://github.com/Danksteven117/dsh-fam-pet-claude-ver/releases/latest) 下载 `FemmeSoule-*-claude-win64.zip`，解压后双击 `FemmeSoule.exe`（需要 WebView2）；以后双击文件夹里的 `update.cmd` 一键更新 | Claude 桌面端与网页聊天（按额度变化）、Claude Code / 桌面端 Code 标签（按会话记录）、Codex、DSH，或在它们之间自动切换 |
 
 只用 Claude 或 Codex 时，无需安装 DSH 或额外插件。桌面版根据本地日志活动判断正在使用的会话，多会话并行时可能与前台标签不同。
 

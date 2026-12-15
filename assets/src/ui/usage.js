@@ -19,7 +19,7 @@ export function claudeUsage(s, limits, now = Date.now()) {
   else if (limits?.note) metrics.push(['', limits.note])
   return {
     label: 'Claude', online: !!s || !!(limits?.fiveHour || limits?.week),
-    title: s ? s.title : '未在会话中', metrics,
+    title: s ? s.title : '聊天', metrics,
   }
 }
 

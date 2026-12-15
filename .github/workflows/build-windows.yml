@@ -1,5 +1,5 @@
-# Build the Windows desktop pet in the cloud. Download the zip from the run's
-# "Artifacts" section: Actions → Build Windows desktop → latest run.
+# Build the Windows desktop pet in the cloud, then publish it as a GitHub
+# Release (v1.4.<run number>) that update.ps1 and the in-app check read.
 name: Build Windows desktop
 
 on:
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -34,6 +34,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop
+
+      - name: Stamp version
+        id: version
+        shell: bash
+        run: |
+          v="1.4.${GITHUB_RUN_NUMBER}"
+          node -e "const f='desktop/tauri.conf.json',fs=require('fs'),c=JSON.parse(fs.readFileSync(f));c.version='$v';fs.writeFileSync(f,JSON.stringify(c,null,2)+'\n')"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Install JS and icon tooling
         run: |
@@ -62,9 +70,24 @@ jobs:
             Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName $out }
           Copy-Item README.md, NOTICE.md, LICENSE -Destination $out
           Copy-Item desktop/README.md "$out/desktop-README.md"
+          Copy-Item desktop/update.ps1, desktop/update.cmd -Destination $out
+          Set-Content "$out/version.txt" "v${{ steps.version.outputs.version }}" -NoNewline
+          Compress-Archive "$out/*" "dist/FemmeSoule-v${{ steps.version.outputs.version }}-claude-win64.zip"
 
       - uses: actions/upload-artifact@v4
         with:
           name: FemmeSoule-claude-win64
           path: dist/FemmeSoule
           retention-days: 30
+
+      - name: Publish release
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="v${{ steps.version.outputs.version }}"
+          gh release create "$v" dist/FemmeSoule-$v-claude-win64.zip \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "梵·醺儿 Claude 版 $v" \
+            --notes "自动构建自 ${GITHUB_REF_NAME}@${GITHUB_SHA::7}。首次使用：下载 zip 解压后双击 FemmeSoule.exe。已安装：双击文件夹里的 update.cmd。"

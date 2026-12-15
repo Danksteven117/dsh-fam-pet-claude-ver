@@ -194,7 +194,11 @@ export function createPanel(opts) {
   toggle('bubblePersist', '常驻气泡')
   toggle('sound', '音效')
   toggle('scoot', '移动彩蛋')
-  if (opts.desktop) toggle('topmost', '始终置顶')
+  if (opts.desktop) {
+    toggle('topmost', '始终置顶')
+    toggle('claudeOnly', '仅随 Claude 显示')
+    toggle('autostart', '开机自启')
+  }
   // 「常驻气泡」与「气泡驻留时长」互斥：常驻开着时滑杆禁用，关掉恢复
   function syncDwellLock() {
     const dwell = controls.bubbleDwell
@@ -263,7 +267,7 @@ export function createPanel(opts) {
       c.input.value = String(s[key])
       c.out.value = c.format ? c.format(Number(s[key])) : String(s[key])
     }
-    for (const key of ['bubble', 'bubbleTitle', 'bubbleUsage', 'bubblePersist', 'sound', 'scoot', 'topmost']) {
+    for (const key of ['bubble', 'bubbleTitle', 'bubbleUsage', 'bubblePersist', 'sound', 'scoot', 'topmost', 'claudeOnly', 'autostart']) {
       const c = controls[key]
       if (!c) continue
       c.input.checked = !!s[key]

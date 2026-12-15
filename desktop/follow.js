@@ -12,15 +12,37 @@ function dshAction(now, last) {
   return null
 }
 
+// Chat (web or Desktop) leaves no local transcript. Rising account limits are
+// the only signal: a rise is a drink, a quiet spell after one ends the turn.
+// Without a Code session, she gets drunk on the 5-hour limit instead of context.
+export const CHAT_QUIET_MS = 3 * 60 * 1000
+export function chatSnapshot(limits, lastLimits, now = Date.now()) {
+  const five = limits?.fiveHour
+  if (!five && !limits?.week) return null
+  const expired = five?.resets_at && five.resets_at * 1000 <= now
+  const used = Number.isFinite(five?.used_percent) && !expired ? Math.round(five.used_percent) : null
+  const running = !!limits.activeAt && now - limits.activeAt * 1000 < CHAT_QUIET_MS
+  let action = null
+  if (lastLimits) {
+    if ((limits.activity || 0) > (lastLimits.activity || 0)) action = 'drink'
+    else if (!running && lastLimits.running) action = 'cheer'
+  }
+  return { title: 'Claude 聊天', used, capacity: used === null ? null : 100, running, action }
+}
+
 // Update every baseline even while a source is inactive. Never replay its past actions.
 export function createFollower() {
   let previous = null
   let lastDSH = null
-  return function follow(mode, codex, dsh, claude = null) {
+  let lastLimits = null
+  return function follow(mode, codex, dsh, claude = null, limits = null, now = Date.now()) {
     const action = dsh && dshAction(dsh, lastDSH)
+    const chat = chatSnapshot(limits, lastLimits, now)
+    lastLimits = limits && { activity: limits.activity || 0, running: !!chat?.running }
     const online = {
       deepseek: dsh ? { running: dsh.running, action } : null,
-      claude: claude || null,
+      // A live Claude Code session is richer; chat only fills in without one.
+      claude: claude || chat,
       codex: codex || null,
     }
     let source = mode

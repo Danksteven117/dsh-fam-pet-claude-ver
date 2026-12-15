@@ -118,10 +118,10 @@
 | 环境变量 `CODEX_HOME` / `FAM_CODEX_THREAD` | 自定义 Codex 目录、指定追踪某个会话 ID（可选） |
 | `%USERPROFILE%\.claude\projects\*\*.jsonl` | Claude Code 会话记录，提取事件类型、时间戳、token 用量、模型 ID、会话摘要/名称和项目文件夹名 |
 | `%USERPROFILE%\.claude\.credentials.json` | 只取 Claude Code 的访问令牌及其过期时间，用于查询额度；不使用刷新令牌，不写回 |
-| 进程列表 | 只判断是否存在 `claude.exe`，用于决定 Claude 是否在线 |
+| 进程列表 | 约每 2–5 秒判断一次是否存在 `claude.exe`，用于决定 Claude 是否在线、是否显示桌宠、额度查询频率 |
 | 环境变量 `CLAUDE_CONFIG_DIR` / `FAM_CLAUDE_SESSION` / `FAM_CLAUDE_CONTEXT` / `FAM_CLAUDE_LIMITS` | 自定义 Claude 目录、固定会话、上下文窗口、关闭额度查询（可选） |
 
-**网络请求（Claude 额度）**：约每 2 分钟用 WinHTTP 向 `https://api.anthropic.com/api/oauth/usage` 发送一次 GET，携带 `Authorization: Bearer <令牌>`。只解析 `five_hour` 与 `seven_day` 的使用率和重置时间。禁止重定向与 Cookie，令牌不写日志、不进入 WebView。
+**网络请求（Claude 额度）**：Claude 开着时约每 45 秒、否则约每 5 分钟用 WinHTTP 向 `https://api.anthropic.com/api/oauth/usage` 发送一次 GET，携带 `Authorization: Bearer <令牌>`。只解析 `five_hour` 与 `seven_day` 的使用率和重置时间。禁止重定向与 Cookie，令牌不写日志、不进入 WebView。
 
 - 启动或切换会话时只读取文件**末尾最多 2 MiB**；之后每 5 秒按修改时间与大小挑选会话，每秒增量读取。
 - 日志行可能包含对话正文、命令或工具输出。解析时忽略这些字段，不把它们交给桌面界面或另行保存。Claude 记录中仅检查用户文字是否以 `[Request interrupted by user` 开头来识别打断。
@@ -133,6 +133,7 @@
 |---|---|
 | `FemmeSoule.WebView2/`（WebView2 用户数据目录） | 桌宠设置（大小、透明度、气泡、吸附、镜像、音量、跟随来源）以 localStorage 形式存在这里；同目录也放 WebView2 的运行时缓存 |
 | 程序旁的 `lines.json` 和 `lines-export.json` | 手动保存的自定义台词及导出的完整台词库。程序启动时会尝试读取 `lines.json` |
+| 注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\FemmeSoule` | 仅在右键菜单打开「开机自启」时写入程序路径，关闭时删除 |
 
 **可选的台词同步**使用同一 Windows 用户的 `%LOCALAPPDATA%\FemmeSoule\Exchange\`。点击发送时，DSH 宿主写入 `dsh.json`，桌面版写入 `desktop.json`。文件以明文保存最近一次发送的完整台词库，不含会话摘要和其他设置。接收方手动读取并确认后才更新自己的台词。心跳不传台词。自行导出的 JSON 也包含完整台词，请留意其中的个人信息。
 

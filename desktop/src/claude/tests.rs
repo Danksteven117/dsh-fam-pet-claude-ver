@@ -188,5 +188,20 @@ fn credentials_and_usage_payloads() {
     assert_eq!(empty, LimitState::default());
     assert!(parse_usage(b"<html>").is_none());
     let json = serde_json::to_value(LimitState { note: Some("凭据过期"), ..Default::default() }).unwrap();
-    assert_eq!(json, serde_json::json!({"fiveHour": null, "week": null, "note": "凭据过期"}));
+    assert_eq!(json, serde_json::json!({"fiveHour": null, "week": null, "note": "凭据过期", "activity": 0, "activeAt": null}));
+}
+
+#[test]
+fn quota_rises_mark_chat_activity_but_resets_do_not() {
+    let at = |five: f64, reset: i64, week: f64| LimitState {
+        five_hour: Some(UsageWindow { window_minutes: 300, used_percent: five, resets_at: Some(reset) }),
+        week: Some(UsageWindow { window_minutes: 10080, used_percent: week, resets_at: None }),
+        ..Default::default()
+    };
+    assert!(!rose(&at(10., 1000, 5.), &at(10., 1000, 5.)));
+    assert!(rose(&at(10., 1000, 5.), &at(11., 1000, 5.)));
+    assert!(rose(&at(10., 1000, 5.), &at(10., 1030, 6.)), "weekly rise counts, small reset jitter ignored");
+    assert!(!rose(&at(40., 1000, 5.), &at(0., 19000, 5.)), "a window reset is not usage");
+    assert!(rose(&at(40., 1000, 5.), &at(2., 19000, 5.)), "a new window already used");
+    assert!(!rose(&LimitState::default(), &at(10., 1000, 5.)));
 }

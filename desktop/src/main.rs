@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod autostart;
 mod claude;
 mod codex;
 mod dialogues;
@@ -13,6 +14,13 @@ use std::{sync::Mutex, thread, time::Duration};
 use tauri::{Manager, WebviewWindow};
 
 static VERIFIED_CURSOR_RECOVERY: AtomicBool = AtomicBool::new(false);
+// Hide (like the tray) while no Claude Desktop / Claude Code process is running.
+static CLAUDE_ONLY: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+fn claude_only(enabled: bool) {
+    CLAUDE_ONLY.store(enabled && !verifying(), Ordering::Relaxed);
+}
 
 fn verifying() -> bool {
     std::env::args().any(|s| s == "--verify")
@@ -182,7 +190,7 @@ fn open_release() -> Result<(), String> {
         ShellExecuteW(
             null_mut(),
             windows_sys::w!("open"),
-            windows_sys::w!("https://github.com/ste1lifex/dsh-fam-pet/releases/latest"),
+            windows_sys::w!("https://github.com/Danksteven117/dsh-fam-pet-claude-ver/releases/latest"),
             null(),
             null(),
             SW_SHOWNORMAL,
@@ -253,6 +261,11 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
     let mut fullscreen = false;
     let mut pending = None;
     let mut checked = None;
+    let mut claude_open = true;
+    // A tray click or a second launch shows her even while Claude is closed,
+    // until Claude next opens (then closing Claude hides her again).
+    let mut forced = false;
+    let mut probed: Option<std::time::Instant> = None;
     loop {
         // A locked desktop can reject cursor queries for minutes. Slow down
         // until they succeed, but still handle tray commands and wake signals.
@@ -271,7 +284,8 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
         };
         match action {
             Ok(action) => {
-                hidden = action == tray::Action::Toggle && !hidden;
+                hidden = action == tray::Action::Toggle && !hidden && (claude_open || forced);
+                forced = !hidden && !claude_open;
                 pending = (!hidden).then_some(action);
                 let _ = controls.toggle.set_text(if hidden {
                     "显示醺儿"
@@ -293,8 +307,20 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
                 fullscreen = covered;
             }
         }
+        if CLAUDE_ONLY.load(Ordering::Relaxed) {
+            if probed.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
+                probed = Some(std::time::Instant::now());
+                let open = claude::claude_process();
+                if open && !claude_open {
+                    forced = false;
+                }
+                claude_open = open;
+            }
+        } else {
+            claude_open = true;
+        }
         // Leaving fullscreen must not undo an explicit hide from the tray.
-        let pause = hidden || fullscreen;
+        let pause = hidden || fullscreen || !(claude_open || forced);
         if pause != suspended && fullscreen::suspend(&window, pause).is_ok() {
             suspended = pause;
         }
@@ -419,6 +445,9 @@ fn main() -> std::io::Result<()> {
         })
         .invoke_handler(tauri::generate_handler![
             open_release,
+            claude_only,
+            autostart::autostart_get,
+            autostart::autostart_set,
             dialogues::read_lines,
             dialogues::write_lines,
             sample,

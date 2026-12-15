@@ -77,6 +77,16 @@
 
 ## Claude 数据
 
+**聊天（网页版、桌面端）** 不在本机留下记录。桌宠改看账号额度：Claude 开着时约每 45 秒查一次，5 小时或每周额度一上涨就喝一口并进入思考，连续 3 分钟不再上涨就干杯回到待机。没有 Code 会话时，醉度改按 5 小时额度的已用比例计算。额度按百分比变化，很短的对话可能不足以让它上涨，反应也会慢半拍。
+
+**仅随 Claude 显示**（默认开启）：本机没有运行 `claude.exe`（Claude 桌面端或 Claude Code）时，醺儿自动藏到托盘，打开 Claude 后约 2 秒内出现。此时单击托盘头像可以临时叫她出来。只用网页版时请关闭这个选项。
+
+**开机自启**：在右键菜单打开后，写入当前用户的启动项 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\FemmeSoule`，关闭即删除。移动程序文件夹后需重新打开一次。
+
+**更新**：每次推送都会自动发布到本仓库的 Releases。双击程序文件夹里的 `update.cmd`（或让本机的 Claude Code 运行 `update.ps1`）即可下载最新版、替换程序并重启，设置和 `lines.json` 保留。右键菜单的「检查更新」也会对比本仓库的最新发布。
+
+### Claude Code 会话
+
 只读访问 `CLAUDE_CONFIG_DIR`（默认 `%USERPROFILE%\.claude`）下的 `projects\<项目>\<会话>.jsonl`。Claude 桌面端 Code 标签和命令行 `claude` 都写在这里；普通聊天不在本机留下记录，只能显示额度。
 
 - 每 5 秒挑选最近增长的主会话日志，跳过 `subagents` 目录和 `agent-*.jsonl` 子代理日志，每秒增量读取。日志 30 分钟内有增长，或本机正在运行 `claude.exe`（Claude 桌面端或 Claude Code）时视为在线。可设置环境变量 `FAM_CLAUDE_SESSION` 为会话 ID（文件名）固定追踪。

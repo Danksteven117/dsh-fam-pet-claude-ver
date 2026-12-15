@@ -6,12 +6,12 @@ function parts(tag) {
   return tag.replace(/^v/, '').split('.').map(Number)
 }
 
-export async function checkRelease(version, request = fetch) {
+export async function checkRelease(version, request = fetch, api = API) {
   const local = parts(version)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 8000)
   try {
-    const response = await request(API, {
+    const response = await request(api, {
       signal: controller.signal, credentials: 'omit', redirect: 'error',
       referrerPolicy: 'no-referrer', cache: 'no-store',
     })
