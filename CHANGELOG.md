@@ -2,6 +2,16 @@
 
 本项目的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [Unreleased] - Claude 版
+
+### Windows 桌面版
+
+- 新增 Claude 来源：读取 Claude Code（命令行或 Claude 桌面端 Code 标签）的本地会话记录，按上下文占用计算醉度，并联动思考、喝酒、工具报错、回合结束、打断和压缩动作。
+- 右键面板新增 Claude 行，显示会话名与账号 5 小时 / 每周额度（通过 Claude Code 登录令牌查询，可用 `FAM_CLAUDE_LIMITS=off` 关闭）。
+- 「状态跟随」新增 Claude 选项，改为两行两列；自动模式在三端之间选择正在工作的一端。
+
+DSH 插件未改动。
+
 ## [1.3.0] - 2026-12-15
 
 - DSH 后端可独立维持 Windows 桌宠联动，关闭浏览器后仍能同步工作状态、用量和余额。

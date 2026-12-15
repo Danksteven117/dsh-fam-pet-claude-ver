@@ -1,0 +1,192 @@
+use super::*;
+use std::io::Write;
+
+const PROMPT: &[u8] = br#"{"type":"user","cwd":"C:\\Users\\me\\proj\\pet","sessionId":"s","timestamp":"2026-12-12T12:00:00.000Z","message":{"role":"user","content":"fix the bug"}}
+"#;
+const REPLY_TOOL: &[u8] = br#"{"type":"assistant","timestamp":"2026-12-12T12:00:02.000Z","message":{"id":"msg_1","model":"claude-sonnet-4-5","stop_reason":null,"content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"secret"}}],"usage":{"input_tokens":10,"cache_creation_input_tokens":1000,"cache_read_input_tokens":19000,"output_tokens":90}}}
+"#;
+const TOOL_OK: &[u8] = br#"{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t","type":"tool_result","content":"private output","is_error":false}]}}
+"#;
+const TOOL_FAIL: &[u8] = br#"{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t","type":"tool_result","content":[{"type":"text","text":"boom"}],"is_error":true}]}}
+"#;
+const REPLY_END: &[u8] = br#"{"type":"assistant","message":{"id":"msg_2","model":"claude-sonnet-4-5","stop_reason":"end_turn","content":[{"type":"text","text":"done"}],"usage":{"input_tokens":5,"cache_read_input_tokens":40000,"output_tokens":995}}}
+"#;
+
+#[test]
+fn context_is_last_request_over_window_and_titles_skip_bodies() {
+    let mut s = Snapshot::default();
+    s.apply(PROMPT);
+    assert!(s.running);
+    assert_eq!(s.folder.as_deref(), Some("pet"));
+    assert_eq!(
+        s.active_at,
+        Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1797076800))
+    );
+    s.apply(REPLY_TOOL);
+    assert_eq!(s.used, Some(20100));
+    assert_eq!(s.capacity, Some(200_000));
+    assert_eq!(s.action, Some("drink"));
+    s.apply(br#"{"type":"summary","summary":"Fix desktop pet bug","leafUuid":"x"}"#);
+    assert_eq!(s.label().as_deref(), Some("Fix desktop pet bug"));
+    s.apply(br#"{"type":"custom-title","customTitle":"  my rename  "}"#);
+    assert_eq!(s.label().as_deref(), Some("my rename"));
+    s.apply(b"broken");
+    assert!(s.running);
+}
+
+#[test]
+fn large_prompts_imply_the_million_token_window() {
+    let mut s = Snapshot::default();
+    s.apply(br#"{"type":"assistant","message":{"id":"m","model":"claude-sonnet-4-5","usage":{"input_tokens":5,"cache_read_input_tokens":300000,"output_tokens":10}}}"#);
+    assert_eq!(s.capacity, Some(1_000_000));
+}
+
+#[test]
+fn turn_events_map_to_actions_with_priority() {
+    let mut s = Snapshot::default();
+    s.apply(PROMPT);
+    s.apply(REPLY_TOOL);
+    s.apply(TOOL_OK);
+    assert_eq!(s.action, Some("drink"));
+    s.apply(TOOL_FAIL);
+    assert_eq!(s.action, Some("puke"));
+    // Same message id again does not drink twice, and does not downgrade.
+    s.apply(REPLY_TOOL);
+    assert_eq!(s.action, Some("puke"));
+    s.apply(REPLY_END);
+    assert!(!s.running);
+    assert_eq!(s.action, Some("cheer"));
+    assert_eq!(s.used, Some(41000));
+    s.apply(br#"{"type":"system","subtype":"compact_boundary","content":"Conversation compacted"}"#);
+    s.apply(br#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}"#);
+    assert_eq!(s.action, Some("compaction"));
+    assert_eq!(s.used, None);
+    let mut s = Snapshot::default();
+    s.apply(PROMPT);
+    s.apply(br#"{"type":"user","message":{"role":"user","content":"[Request interrupted by user for tool use]"}}"#);
+    assert!(!s.running);
+    assert_eq!(s.action, Some("interrupt"));
+}
+
+#[test]
+fn sidechains_meta_and_local_commands_do_not_drive_the_pet() {
+    let mut s = Snapshot::default();
+    s.apply(br#"{"type":"user","isMeta":true,"message":{"role":"user","content":"Caveat"}}"#);
+    s.apply(br#"{"type":"user","message":{"role":"user","content":"<command-name>/model</command-name>"}}"#);
+    s.apply(br#"{"type":"user","message":{"role":"user","content":"<local-command-stdout>ok</local-command-stdout>"}}"#);
+    assert!(!s.running);
+    s.apply(br#"{"type":"assistant","isSidechain":true,"message":{"id":"sub","usage":{"input_tokens":150000}}}"#);
+    assert_eq!(s.used, None);
+    assert_eq!(s.action, None);
+    s.apply(br#"{"type":"assistant","message":{"id":"e","model":"<synthetic>","usage":{"input_tokens":0}}}"#);
+    assert_eq!(s.action, None);
+}
+
+#[test]
+fn text_only_reply_without_stop_reason_settles_after_quiet_period() {
+    let path = std::env::temp_dir().join(format!("fam-claude-settle-{}.jsonl", std::process::id()));
+    let mut file = File::options().read(true).write(true).create_new(true).open(&path).unwrap();
+    let mut tail = Tail::default();
+    let step = |tail: &mut Tail, file: &mut File| {
+        let len = file.metadata().unwrap().len();
+        tail.update(file, len).unwrap();
+    };
+    file.write_all(b"{}\n").unwrap();
+    step(&mut tail, &mut file);
+    file.write_all(PROMPT).unwrap();
+    file.write_all(br#"{"type":"assistant","message":{"id":"m3","stop_reason":null,"content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":3}}}
+"#).unwrap();
+    step(&mut tail, &mut file);
+    assert!(tail.snapshot.running && tail.snapshot.settling);
+    tail.grew = Some(Instant::now() - SETTLE);
+    step(&mut tail, &mut file);
+    assert!(!tail.snapshot.running);
+    assert_eq!(tail.snapshot.action, Some("cheer"));
+    step(&mut tail, &mut file);
+    assert_eq!(tail.snapshot.action, None);
+    drop(file);
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn incremental_reads_ignore_history_and_wait_for_newline() {
+    let path = std::env::temp_dir().join(format!("fam-claude-{}.jsonl", std::process::id()));
+    let mut file = File::options().read(true).write(true).create_new(true).open(&path).unwrap();
+    let mut tail = Tail::default();
+    let mut append = |tail: &mut Tail, data: &[u8]| {
+        file.seek(SeekFrom::End(0)).unwrap();
+        file.write_all(data).unwrap();
+        let length = file.metadata().unwrap().len();
+        tail.update(&mut file, length).unwrap();
+    };
+    // History that ends in a finished reply: no replayed action, not running.
+    append(&mut tail, &[PROMPT, REPLY_TOOL, REPLY_END].concat());
+    assert_eq!(tail.snapshot.action, None);
+    assert!(!tail.snapshot.running);
+    append(&mut tail, br#"{"type":"user","message":{"role":"user","content":"again"#);
+    assert!(!tail.snapshot.running);
+    append(&mut tail, b"\"}}\n");
+    assert!(tail.snapshot.running);
+    append(&mut tail, TOOL_FAIL);
+    assert_eq!(tail.snapshot.action, Some("puke"));
+    append(&mut tail, b"");
+    assert_eq!(tail.snapshot.action, None);
+    drop(file);
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn newest_main_transcript_wins_and_subagents_are_skipped() {
+    let root = std::env::temp_dir().join(format!("fam-claude-projects-{}", std::process::id()));
+    let a = root.join("C--proj-a");
+    let b = root.join("C--proj-b");
+    fs::create_dir_all(a.join("s1").join("subagents")).unwrap();
+    fs::create_dir_all(&b).unwrap();
+    fs::write(a.join("s1.jsonl"), PROMPT).unwrap();
+    fs::write(b.join("s2.jsonl"), PROMPT).unwrap();
+    fs::write(b.join("agent-x.jsonl"), PROMPT).unwrap();
+    fs::write(a.join("s1").join("subagents").join("agent-y.jsonl"), PROMPT).unwrap();
+    let mut activity = Activity::new();
+    let now = SystemTime::now();
+    let first = latest(&root, None, &mut activity, now).unwrap().1;
+    assert!(first.ends_with("s1.jsonl") || first.ends_with("s2.jsonl"));
+    // Growth observed later ranks above an unchanged file.
+    fs::write(a.join("s1.jsonl"), [PROMPT, PROMPT].concat()).unwrap();
+    let later = now + Duration::from_secs(60);
+    assert!(latest(&root, None, &mut activity, later).unwrap().1.ends_with("s1.jsonl"));
+    assert!(latest(&root, Some("s2"), &mut activity, later).unwrap().1.ends_with("s2.jsonl"));
+    assert!(latest(&root, Some("nope"), &mut activity, later).is_none());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn head_titles_find_summary_and_folder() {
+    let path = std::env::temp_dir().join(format!("fam-claude-head-{}.jsonl", std::process::id()));
+    fs::write(&path, [&br#"{"type":"summary","summary":"Pet work","leafUuid":"x"}
+"#[..], PROMPT].concat()).unwrap();
+    let mut s = Snapshot::default();
+    head_titles(&path, &mut s);
+    assert_eq!(s.label().as_deref(), Some("Pet work"));
+    assert_eq!(s.folder.as_deref(), Some("pet"));
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn credentials_and_usage_payloads() {
+    let creds = br#"{"claudeAiOauth":{"accessToken":"sk-ant-oat01-abc","refreshToken":"r","expiresAt":2000,"scopes":["user:inference"]}}"#;
+    assert_eq!(parse_token(creds, 1000), Token::Ready("sk-ant-oat01-abc".into()));
+    assert_eq!(parse_token(creds, 2000), Token::Expired);
+    assert_eq!(parse_token(b"{}", 0), Token::Missing);
+    assert_eq!(parse_token(br#"{"claudeAiOauth":{"accessToken":"bad\r\nX: y"}}"#, 0), Token::Missing);
+    let state = parse_usage(br#"{"five_hour":{"utilization":42.5,"resets_at":"2026-12-12T12:00:00.123456+00:00"},"seven_day":{"utilization":18,"resets_at":null},"seven_day_opus":null,"extra":1}"#).unwrap();
+    let five = state.five_hour.unwrap();
+    assert_eq!(five.used_percent, 42.5);
+    assert_eq!(five.window_minutes, 300);
+    assert_eq!(five.resets_at, Some(1797076800));
+    assert_eq!(state.week.unwrap().used_percent, 18.);
+    let empty = parse_usage(br#"{"five_hour":null}"#).unwrap();
+    assert_eq!(empty, LimitState::default());
+    assert!(parse_usage(b"<html>").is_none());
+    let json = serde_json::to_value(LimitState { note: Some("凭据过期"), ..Default::default() }).unwrap();
+    assert_eq!(json, serde_json::json!({"fiveHour": null, "week": null, "note": "凭据过期"}));
+}

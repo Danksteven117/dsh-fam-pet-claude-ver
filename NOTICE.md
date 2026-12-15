@@ -88,7 +88,7 @@
 
 点击「检查更新」时，DSH 后端或桌面版会请求 GitHub 的公开接口 `https://api.github.com/repos/ste1lifex/dsh-fam-pet/releases/latest`。版本比较在本机完成，请求不附带本地版本、会话、余额或台词。GitHub 会收到 IP 地址等常规网络信息。点击「发布页」会另行打开 GitHub 网页。
 
-本项目没有内置遥测。DSH 插件通过宿主接口获取状态和余额。桌面版在本机处理会话摘要，不调用 OpenAI 或 DeepSeek 的账号接口。
+本项目没有内置遥测。DSH 插件通过宿主接口获取状态和余额。桌面版在本机处理会话摘要，不调用 OpenAI 或 DeepSeek 的账号接口。桌面版会用本机 Claude Code 的登录令牌查询 Anthropic 的额度接口，见 5.2 节，可用 `FAM_CLAUDE_LIMITS=off` 关闭。
 
 ### 5.1 DSH 插件（Web 界面）
 
@@ -109,16 +109,22 @@
 
 ### 5.2 Windows 桌面版（`FemmeSoule.exe`）
 
-**只读本地文件，不写入 Codex 的任何文件。**
+**只读本地文件，不写入 Codex 或 Claude 的任何文件。**
 
 | 读什么 | 说明 |
 |---|---|
 | `%USERPROFILE%\.codex\session_index.jsonl` | 会话索引，用于取会话标题 |
 | `%USERPROFILE%\.codex\sessions\**\*.jsonl` | 从会话日志提取事件类型、时间戳、token 用量、模型上下文窗口、五小时与每周额度快照 |
 | 环境变量 `CODEX_HOME` / `FAM_CODEX_THREAD` | 自定义 Codex 目录、指定追踪某个会话 ID（可选） |
+| `%USERPROFILE%\.claude\projects\*\*.jsonl` | Claude Code 会话记录，提取事件类型、时间戳、token 用量、模型 ID、会话摘要/名称和项目文件夹名 |
+| `%USERPROFILE%\.claude\.credentials.json` | 只取 Claude Code 的访问令牌及其过期时间，用于查询额度；不使用刷新令牌，不写回 |
+| 进程列表 | 只判断是否存在 `claude.exe`，用于决定 Claude 是否在线 |
+| 环境变量 `CLAUDE_CONFIG_DIR` / `FAM_CLAUDE_SESSION` / `FAM_CLAUDE_CONTEXT` / `FAM_CLAUDE_LIMITS` | 自定义 Claude 目录、固定会话、上下文窗口、关闭额度查询（可选） |
+
+**网络请求（Claude 额度）**：约每 2 分钟用 WinHTTP 向 `https://api.anthropic.com/api/oauth/usage` 发送一次 GET，携带 `Authorization: Bearer <令牌>`。只解析 `five_hour` 与 `seven_day` 的使用率和重置时间。禁止重定向与 Cookie，令牌不写日志、不进入 WebView。
 
 - 启动或切换会话时只读取文件**末尾最多 2 MiB**；之后每 5 秒按修改时间与大小挑选会话，每秒增量读取。
-- 日志行可能包含对话正文、命令或工具输出。解析时忽略这些字段，不把它们交给桌面界面或另行保存。
+- 日志行可能包含对话正文、命令或工具输出。解析时忽略这些字段，不把它们交给桌面界面或另行保存。Claude 记录中仅检查用户文字是否以 `[Request interrupted by user` 开头来识别打断。
 - 日志连续 10 分钟无活动则显示待机；历史日志（没有写入端握着）不算在线。
 
 **写什么（都在本机）：**

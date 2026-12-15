@@ -7,7 +7,7 @@
   "app": {
     "withGlobalTauri": true,
     "windows": [{
-      "title": "梵·醺儿 · Codex", "create": false,
+      "title": "梵·醺儿", "create": false,
       "width": 360, "height": 430,
       "transparent": true, "decorations": false, "shadow": false,
       "alwaysOnTop": true, "resizable": false, "visible": false,

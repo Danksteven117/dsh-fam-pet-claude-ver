@@ -61,3 +61,35 @@ test('Codex 额度重置后不展示过期占比，零用量与无数据区分',
   assert.equal(codexUsage(data, 1000000).metrics[1][1], '18%')
   assert.equal(codexUsage({}).metrics[1][1], '—')
 })
+
+test('Claude 作为第三来源：自动优先工作中的一端，锁定 Claude 时忽略其他端', () => {
+  const claude = { running: false, used: 50000, capacity: 200000, title: '重构' }
+  const follow = createFollower()
+  assert.equal(follow('auto', null, null, claude).source, 'claude')
+  assert.equal(follow('auto', busy, null, claude).source, 'codex')
+  assert.equal(follow('auto', busy, null, { ...claude, running: true }).source, 'codex', '同时工作时保持原选择')
+  assert.equal(follow('auto', idle, null, { ...claude, running: true }).source, 'claude')
+  assert.equal(follow('auto', idle, dsh, { ...claude, action: 'drink' }).source, 'claude', '都空闲时跟随有新动作的一端')
+  const locked = createFollower()
+  assert.equal(locked('claude', busy, dsh, null).snapshot, null)
+  const first = locked('claude', busy, dsh, { ...claude, action: 'cheer' })
+  assert.equal(first.snapshot.used, 50000)
+  assert.equal(first.snapshot.action, null, '切换不补播')
+  assert.equal(locked('claude', busy, dsh, { ...claude, action: 'cheer' }).snapshot.action, 'cheer')
+  // 旧调用方只传两端时行为不变
+  assert.equal(createFollower()('auto', idle, null).source, 'codex')
+})
+
+test('Claude 额度不依赖会话在线，凭据问题显示提示而非过期数字', async () => {
+  const { claudeUsage } = await import('../assets/src/ui/usage.js')
+  const limits = { fiveHour: { used_percent: 42.46, resets_at: 2000 }, week: { used_percent: 9 } }
+  const offline = claudeUsage(null, limits, 0)
+  assert.equal(offline.online, true)
+  assert.equal(offline.title, '未在会话中')
+  assert.equal(offline.metrics[0][1], '42.5%')
+  assert.equal(claudeUsage(null, limits, 3000000).metrics[0][1], '—')
+  assert.deepEqual(claudeUsage({ title: 'x' }, { note: '需登录 Claude Code' }).metrics, [['额度', '需登录 Claude Code']])
+  assert.equal(claudeUsage(null, { note: '凭据过期' }).online, false)
+  assert.equal(claudeUsage(null, { ...limits, note: '查询失败' }, 0).metrics.length, 3)
+  assert.equal(claudeUsage(null, null).online, false)
+})

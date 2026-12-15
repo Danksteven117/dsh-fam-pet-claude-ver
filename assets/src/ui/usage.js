@@ -12,6 +12,17 @@ export function codexUsage(s, now = Date.now()) {
   }
 }
 
+// Limits are account-wide, so they show even without a live Claude Code session.
+export function claudeUsage(s, limits, now = Date.now()) {
+  const metrics = [['5 小时已用', quota(limits?.fiveHour, now)], ['每周已用', quota(limits?.week, now)]]
+  if (limits?.note && !limits.fiveHour && !limits.week) metrics.splice(0, 2, ['额度', limits.note])
+  else if (limits?.note) metrics.push(['', limits.note])
+  return {
+    label: 'Claude', online: !!s || !!(limits?.fiveHour || limits?.week),
+    title: s ? s.title : '未在会话中', metrics,
+  }
+}
+
 export function deepseekUsage(s) {
   const today = Number.isFinite(s?.today) ? formatMoney(s.today, 'CNY') : '—'
   const balance = s?.signedOut ? '未登录' : s?.stale ? '离线' :

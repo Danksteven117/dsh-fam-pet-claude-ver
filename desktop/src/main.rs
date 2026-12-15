@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod claude;
 mod codex;
 mod dialogues;
 mod drag;
@@ -17,14 +18,24 @@ fn verifying() -> bool {
     std::env::args().any(|s| s == "--verify")
 }
 
+type Sample = (
+    Option<codex::Snapshot>,
+    Option<presence::Snapshot>,
+    Option<claude::Snapshot>,
+    Option<claude::LimitState>,
+);
+
 #[tauri::command]
 async fn sample(
     monitor: tauri::State<'_, Mutex<codex::Monitor>>,
     feed: tauri::State<'_, presence::Feed>,
-) -> Result<(Option<codex::Snapshot>, Option<presence::Snapshot>), ()> {
-    // Both summaries stay visible. The frontend selects only one action stream.
+    claude: tauri::State<'_, Mutex<claude::Monitor>>,
+    limits: tauri::State<'_, claude::Limits>,
+) -> Result<Sample, ()> {
+    // All summaries stay visible. The frontend selects only one action stream.
     let codex = monitor.lock().map_err(|_| ())?.poll();
-    Ok((codex, feed.latest()))
+    let session = claude.lock().map_err(|_| ())?.poll();
+    Ok((codex, feed.latest(), session, limits.latest()))
 }
 
 #[tauri::command]
@@ -364,6 +375,8 @@ fn ready(window: WebviewWindow) -> tauri::Result<bool> {
         }
         let feed = window.state::<presence::Feed>().inner().clone();
         thread::spawn(move || presence::serve(feed));
+        let limits = window.state::<claude::Limits>().inner().clone();
+        thread::spawn(move || claude::watch_limits(limits));
     }
     thread::spawn(move || follow_cursor(window, controls));
     Ok(verifying())
@@ -376,6 +389,8 @@ fn main() -> std::io::Result<()> {
     tauri::Builder::default()
         .manage(instance)
         .manage(Mutex::new(codex::Monitor::new()))
+        .manage(Mutex::new(claude::Monitor::new()))
+        .manage(claude::Limits::default())
         .manage(Mutex::new(Vec::<Region>::new()))
         .manage(presence::Feed::default())
         .setup(|app| {

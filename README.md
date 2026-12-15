@@ -1,7 +1,7 @@
 # dsh-fam-pet · 梵·醺儿
 
 把《酒鬼女神的酒诡》（*Drunken Goddess Reflux*）里万魔殿的酒魔 **梵·醺儿 / Femme Soule**
-请进 DeepSeek Harness，或让她在 Windows 桌面上陪你用 DeepSeek 和 Codex。
+请进 DeepSeek Harness，或让她在 Windows 桌面上陪你用 Claude、DeepSeek 和 Codex。
 
 这次她喝的不是烈酒，是你这个会话里越堆越多的上下文。
 
@@ -26,15 +26,15 @@
 | 想在哪里用 | 怎么开始 | 会跟随什么 |
 |---|---|---|
 | DSH 聊天界面 | 在「插件 → Add plugin」输入 `https://github.com/ste1lifex/dsh-fam-pet` | 当前激活的 DSH 会话 |
-| Windows 桌面 | 在 [Releases](https://github.com/ste1lifex/dsh-fam-pet/releases/latest) 下载 `FemmeSoule-*-win64.zip`，解压后双击 `FemmeSoule.exe`（需要 WebView2）；也可按[桌面版说明](desktop/README.md)从源码构建 | 本机 Codex、DSH，或在两者间自动切换 |
+| Windows 桌面 | 按[桌面版说明](desktop/README.md)从源码构建（原作者 Releases 中的版本不含 Claude 支持），双击 `FemmeSoule.exe`（需要 WebView2） | 本机 Claude（Claude Code / Claude 桌面端的 Code）、Codex、DSH，或在它们之间自动切换 |
 
-只用 Codex 时，无需安装 DSH 或额外的 Codex 插件。桌面版根据本地日志活动判断正在使用的会话，多会话并行时可能与前台标签不同。
+只用 Claude 或 Codex 时，无需安装 DSH 或额外插件。桌面版根据本地日志活动判断正在使用的会话，多会话并行时可能与前台标签不同。
 
 要跟随 DeepSeek，请在同一台 Windows 电脑、同一用户下启用新版 DSH 插件。只要 DSH 后端和插件仍在运行，关掉浏览器也能继续联动。桌面版启动后，网页里的醺儿会自动收起。单击系统托盘头像可暂时隐藏桌宠，右键选择「退出」后，网页里的醺儿会在几秒内回来。
 
 **检查更新**可在桌面版右键菜单、系统托盘菜单或 DSH 的梵·醺儿设置页使用。点击后会将当前端的版本与 GitHub 最新正式版比较。可点「发布页」查看更新说明，程序不会自动下载或安装。
 
-桌面版右键面板显示两端的会话名，以及 DSH 今日花费、token 数、余额和峰谷时段，Codex 五小时和每周额度的已用比例。录屏前可以关闭「气泡会话名」和「气泡用量」，打开菜单时仍能看到这些信息。详见[数据与隐私](NOTICE.md#5-数据与隐私)。
+桌面版右键面板显示各端的会话名，Claude 账号的五小时和每周额度已用比例，DSH 今日花费、token 数、余额和峰谷时段，以及 Codex 五小时和每周额度的已用比例。录屏前可以关闭「气泡会话名」和「气泡用量」，打开菜单时仍能看到这些信息。详见[数据与隐私](NOTICE.md#5-数据与隐私)。
 
 ## 她能干什么
 
@@ -73,7 +73,7 @@
 
 ## 醉度是怎么算的
 
-醉度取决于**所跟随会话的上下文占用**。DSH 使用输入框旁上下文圆环的同一数据源。Codex 用最近一次请求的 token 数除以模型上下文窗口来估算，五小时和每周额度不参与计算。
+醉度取决于**所跟随会话的上下文占用**。DSH 使用输入框旁上下文圆环的同一数据源。Codex 用最近一次请求的 token 数除以模型上下文窗口来估算。Claude 用最近一次请求的输入（含缓存读写）与输出 token 之和除以上下文窗口（默认 200K，超过 200K 时按 1M 计）。五小时和每周额度不参与计算。
 
 | 阶段 | 上下文使用量 | 她的状态 |
 |---|---|---|

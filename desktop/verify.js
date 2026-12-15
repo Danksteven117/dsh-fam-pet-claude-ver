@@ -51,6 +51,8 @@ export async function verify({ player, machine, manifest, apply, snapshot, mask,
   samplePair([
     { title: '修复窗口布局', used: 38, capacity: 100, fiveHour: {used_percent: 37}, week: {used_percent: 18}, running: false },
     { title: '整理项目文档', percent: 38, balance: 64.12, today: 4.66, tokens: 1500, period: 'valley', running: false },
+    { title: '重构桌宠接入', used: 45, capacity: 100, running: false },
+    { fiveHour: { used_percent: 52 }, week: { used_percent: 9 } },
   ])
   bubble.show({ text: '嘿嘿嘿！再来一杯！今晚什么规则都没有，我说了算。', tag: '待机 · 上头 38%', meter: 38, duration: 8000 })
   await sleep(300)
@@ -58,7 +60,7 @@ export async function verify({ player, machine, manifest, apply, snapshot, mask,
   const card = root.querySelector('.panel')
   const body = root.querySelector('.text')
   const rect = card.getBoundingClientRect()
-  const checkRows = el => ['整理项目文档', '修复窗口布局', '37%', '18%', '64.12', '4.66', '1.5K tokens', '谷时'].every(s => el.textContent.includes(s))
+  const checkRows = el => ['重构桌宠接入', '52%', '9%', '整理项目文档', '修复窗口布局', '37%', '18%', '64.12', '4.66', '1.5K tokens', '谷时'].every(s => el.textContent.includes(s))
   const usage = checkRows(card)
   settings.bubbleTitle = false
   bubble.follow()

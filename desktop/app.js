@@ -1,7 +1,7 @@
 import { createPlayer } from '../assets/src/pet/player.js'
 import { createMachine } from '../assets/src/pet/machine.js'
 import { createBubble } from '../assets/src/ui/bubble.js'
-import { codexUsage, deepseekUsage } from '../assets/src/ui/usage.js'
+import { claudeUsage, codexUsage, deepseekUsage } from '../assets/src/ui/usage.js'
 import { createPanel } from '../assets/src/ui/panel.js'
 import { settings, loadSettings, saveSettings } from '../assets/src/core/settings.js'
 import { createSfx } from '../assets/src/core/sfx.js'
@@ -31,7 +31,7 @@ const usage = () => summaries
 const bubble = createBubble({ anchorRect, settings, usage })
 const sfx = createSfx(() => settings)
 let percent = null
-let status = '等待 Codex 会话'
+let status = '等待连接'
 let failure = null
 const player = createPlayer({
   stage: pet, manifest, baseUrl: './pet/',
@@ -73,10 +73,10 @@ function apply(snapshot, source = null) {
 }
 let pollTimer, revision = 0, suspended = false, resumed = false
 function samplePair(pair) {
-  const [codex, dsh] = pair
-  summaries = [codexUsage(codex), deepseekUsage(dsh)]
+  const [codex, dsh, claude = null, limits = null] = pair
+  summaries = [claudeUsage(claude, limits), deepseekUsage(dsh), codexUsage(codex)]
   if (panel.isOpen) panel.refreshUsage()
-  const result = follow(settings.source, codex, dsh)
+  const result = follow(settings.source, codex, dsh, claude)
   if (resumed && result.snapshot) result.snapshot.action = null
   if (result.switched || resumed) {
     stopScoot()
@@ -95,7 +95,7 @@ async function poll() {
   if (suspended) return
   clearTimeout(pollTimer)
   const id = ++revision
-  const pair = await invoke('sample').catch(() => [null, null])
+  const pair = await invoke('sample').catch(() => [null, null, null, null])
   if (id !== revision) return
   samplePair(pair)
   pollTimer = setTimeout(poll, 1000)
@@ -368,8 +368,9 @@ async function start() {
   await arrange(true)
   window.addEventListener('resize', () => trip ? stopScoot() : paint())
   await invoke('topmost', { enabled: settings.topmost })
-  const [snapshot, dsh] = await invoke('sample')
-  samplePair([snapshot, dsh])
+  const first = await invoke('sample')
+  const snapshot = first[2] || first[0]
+  samplePair(first)
   machine.start()
   testing = await invoke('ready')
   if (testing) {
