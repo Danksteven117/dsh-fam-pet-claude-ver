@@ -9,6 +9,7 @@ mod fullscreen;
 mod instance;
 mod presence;
 mod tray;
+mod web;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{sync::Mutex, thread, time::Duration};
 use tauri::{Manager, WebviewWindow};
@@ -31,6 +32,7 @@ type Sample = (
     Option<presence::Snapshot>,
     Option<claude::Snapshot>,
     Option<claude::LimitState>,
+    Option<web::Snapshot>,
 );
 
 #[tauri::command]
@@ -39,11 +41,19 @@ async fn sample(
     feed: tauri::State<'_, presence::Feed>,
     claude: tauri::State<'_, Mutex<claude::Monitor>>,
     limits: tauri::State<'_, claude::Limits>,
+    web: tauri::State<'_, web::Web>,
 ) -> Result<Sample, ()> {
     // All summaries stay visible. The frontend selects only one action stream.
     let codex = monitor.lock().map_err(|_| ())?.poll();
     let session = claude.lock().map_err(|_| ())?.poll();
-    Ok((codex, feed.latest(), session, limits.latest()))
+    let limits = limits.latest();
+    // claude.ai shows no context size; the 5-hour window sets her mood there.
+    let page = web.snapshot(std::time::Instant::now()).map(|mut page| {
+        page.used = limits.as_ref().and_then(|l| l.five_hour_percent());
+        page.capacity = page.used.map(|_| 100);
+        page
+    });
+    Ok((codex, feed.latest(), session, limits, page))
 }
 
 #[tauri::command]
@@ -310,7 +320,7 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
         if CLAUDE_ONLY.load(Ordering::Relaxed) {
             if probed.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
                 probed = Some(std::time::Instant::now());
-                let open = claude::claude_process();
+                let open = claude::claude_process() || web::active();
                 if open && !claude_open {
                     forced = false;
                 }
@@ -402,7 +412,10 @@ fn ready(window: WebviewWindow) -> tauri::Result<bool> {
         let feed = window.state::<presence::Feed>().inner().clone();
         thread::spawn(move || presence::serve(feed));
         let limits = window.state::<claude::Limits>().inner().clone();
+        let shared = limits.clone();
         thread::spawn(move || claude::watch_limits(limits));
+        let page = window.state::<web::Web>().inner().clone();
+        thread::spawn(move || web::serve(page, shared));
     }
     thread::spawn(move || follow_cursor(window, controls));
     Ok(verifying())
@@ -417,6 +430,7 @@ fn main() -> std::io::Result<()> {
         .manage(Mutex::new(codex::Monitor::new()))
         .manage(Mutex::new(claude::Monitor::new()))
         .manage(claude::Limits::default())
+        .manage(web::Web::default())
         .manage(Mutex::new(Vec::<Region>::new()))
         .manage(presence::Feed::default())
         .setup(|app| {

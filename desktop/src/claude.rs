@@ -78,7 +78,7 @@ struct Usage {
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct UsageWindow {
     window_minutes: u32,
-    used_percent: f64,
+    pub(crate) used_percent: f64,
     resets_at: Option<i64>,
 }
 
@@ -561,14 +561,26 @@ impl Monitor {
 #[derive(Default, Clone, Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LimitState {
-    five_hour: Option<UsageWindow>,
+    pub(crate) five_hour: Option<UsageWindow>,
     week: Option<UsageWindow>,
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<&'static str>,
     // Chat leaves no local transcript. A rising quota is the only sign of it:
     // `activity` counts observed rises, `active_at` is the last one (unix secs).
-    activity: u64,
+    pub(crate) activity: u64,
     active_at: Option<i64>,
+}
+
+impl LimitState {
+    // Drunkenness for chat: the 5-hour window, unless it has already reset.
+    pub fn five_hour_percent(&self) -> Option<u64> {
+        let w = self.five_hour.as_ref()?;
+        let now = OffsetDateTime::now_utc().unix_timestamp();
+        if w.resets_at.is_some_and(|r| r <= now) {
+            return None;
+        }
+        Some(w.used_percent.round().clamp(0., 100.) as u64)
+    }
 }
 
 fn used(w: &Option<UsageWindow>) -> Option<(f64, Option<i64>)> {
@@ -595,18 +607,61 @@ fn rose(prev: &LimitState, next: &LimitState) -> bool {
     up(used(&prev.five_hour), used(&next.five_hour)) || up(used(&prev.week), used(&next.week))
 }
 
+#[derive(Default)]
+struct LimitInner {
+    state: Option<LimitState>,
+    last_good: Option<LimitState>,
+    activity: u64,
+    active_at: Option<i64>,
+    web_at: Option<Instant>,
+}
+
+// Two sources feed the same numbers: the Claude Code token (api.anthropic.com)
+// and the browser extension (claude.ai). Whichever answered last wins; rises are
+// counted across both so chat activity is not missed or doubled.
 #[derive(Default, Clone)]
-pub struct Limits(Arc<Mutex<Option<LimitState>>>);
+pub struct Limits(Arc<Mutex<LimitInner>>);
 impl Limits {
     pub fn latest(&self) -> Option<LimitState> {
-        self.0.lock().ok()?.clone()
+        self.0.lock().ok()?.state.clone()
     }
-    fn set(&self, state: LimitState) {
-        if let Ok(mut slot) = self.0.lock() {
-            *slot = Some(state);
+    pub fn web_fresh(&self) -> bool {
+        self.0
+            .lock()
+            .ok()
+            .and_then(|i| i.web_at)
+            .is_some_and(|t| t.elapsed() < WEB_FRESH)
+    }
+    pub fn record_web(&self, state: LimitState) {
+        self.record(state, true);
+    }
+    fn record(&self, mut state: LimitState, from_web: bool) {
+        let Ok(mut inner) = self.0.lock() else { return };
+        if state.note.is_none() {
+            if inner.last_good.as_ref().is_some_and(|prev| rose(prev, &state)) {
+                inner.activity += 1;
+                inner.active_at = Some(OffsetDateTime::now_utc().unix_timestamp());
+            }
+            inner.last_good = Some(state.clone());
+            if from_web {
+                inner.web_at = Some(Instant::now());
+            }
+        } else if matches!(state.note, Some("查询失败" | "查询过频")) {
+            // Keep the last good numbers through a transient failure; the
+            // frontend still hides each window once its reset time has passed.
+            if let Some(prev) = &inner.last_good {
+                state.five_hour = prev.five_hour.clone();
+                state.week = prev.week.clone();
+            }
         }
+        state.activity = inner.activity;
+        state.active_at = inner.active_at;
+        inner.state = Some(state);
     }
 }
+
+// While the extension reports usage, the token route stays quiet.
+const WEB_FRESH: Duration = Duration::from_secs(180);
 
 #[derive(Deserialize)]
 struct Credentials {
@@ -671,7 +726,7 @@ fn window(bucket: Option<Bucket>, minutes: u32) -> Option<UsageWindow> {
     })
 }
 
-fn parse_usage(data: &[u8]) -> Option<LimitState> {
+pub fn parse_usage(data: &[u8]) -> Option<LimitState> {
     let usage: UsageResponse = serde_json::from_slice(data).ok()?;
     Some(LimitState {
         five_hour: window(usage.five_hour, 300),
@@ -838,27 +893,13 @@ pub fn watch_limits(limits: Limits) {
     if env::var("FAM_CLAUDE_LIMITS").is_ok_and(|v| v == "0" || v.eq_ignore_ascii_case("off")) {
         return;
     }
-    let mut last_good: Option<LimitState> = None;
-    let (mut activity, mut active_at) = (0, None);
     loop {
-        let (mut state, wait) = fetch_limits();
-        if state.note.is_none() {
-            if last_good.as_ref().is_some_and(|prev| rose(prev, &state)) {
-                activity += 1;
-                active_at = Some(OffsetDateTime::now_utc().unix_timestamp());
-            }
-            last_good = Some(state.clone());
-        } else if matches!(state.note, Some("查询失败" | "查询过频")) {
-            // Keep the last good numbers through a transient failure; the
-            // frontend still hides each window once its reset time has passed.
-            if let Some(prev) = &last_good {
-                state.five_hour = prev.five_hour.clone();
-                state.week = prev.week.clone();
-            }
+        if limits.web_fresh() {
+            std::thread::sleep(BUSY_POLL);
+            continue;
         }
-        state.activity = activity;
-        state.active_at = active_at;
-        limits.set(state);
+        let (state, wait) = fetch_limits();
+        limits.record(state, false);
         let wait = if wait == BUSY_POLL && !claude_process() {
             IDLE_POLL
         } else {

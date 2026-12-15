@@ -133,6 +133,7 @@
 |---|---|
 | `FemmeSoule.WebView2/`（WebView2 用户数据目录） | 桌宠设置（大小、透明度、气泡、吸附、镜像、音量、跟随来源）以 localStorage 形式存在这里；同目录也放 WebView2 的运行时缓存 |
 | 程序旁的 `lines.json` 和 `lines-export.json` | 手动保存的自定义台词及导出的完整台词库。程序启动时会尝试读取 `lines.json` |
+| 本机端口 `127.0.0.1:48217` | 接收配套 Chrome 扩展发来的 claude.ai 状态（是否生成中、标签页标题、额度）。只监听本机，只接受 `chrome-extension://` 来源的请求，不读取消息内容 |
 | 注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\FemmeSoule` | 仅在右键菜单打开「开机自启」时写入程序路径，关闭时删除 |
 
 **可选的台词同步**使用同一 Windows 用户的 `%LOCALAPPDATA%\FemmeSoule\Exchange\`。点击发送时，DSH 宿主写入 `dsh.json`，桌面版写入 `desktop.json`。文件以明文保存最近一次发送的完整台词库，不含会话摘要和其他设置。接收方手动读取并确认后才更新自己的台词。心跳不传台词。自行导出的 JSON 也包含完整台词，请留意其中的个人信息。

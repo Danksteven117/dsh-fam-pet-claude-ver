@@ -9,6 +9,7 @@ on:
       - 'desktop/**'
       - 'assets/**'
       - 'tests/**'
+      - 'extension/**'
       - '.github/workflows/build-windows.yml'
   workflow_dispatch:
 
@@ -71,6 +72,7 @@ jobs:
           Copy-Item README.md, NOTICE.md, LICENSE -Destination $out
           Copy-Item desktop/README.md "$out/desktop-README.md"
           Copy-Item desktop/update.ps1, desktop/update.cmd -Destination $out
+          Copy-Item extension "$out/chrome-extension" -Recurse
           Set-Content "$out/version.txt" "v${{ steps.version.outputs.version }}" -NoNewline
           Compress-Archive "$out/*" "dist/FemmeSoule-v${{ steps.version.outputs.version }}-claude-win64.zip"
 

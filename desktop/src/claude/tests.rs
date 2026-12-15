@@ -205,3 +205,25 @@ fn quota_rises_mark_chat_activity_but_resets_do_not() {
     assert!(rose(&at(40., 1000, 5.), &at(2., 19000, 5.)), "a new window already used");
     assert!(!rose(&LimitState::default(), &at(10., 1000, 5.)));
 }
+
+#[test]
+fn limits_merge_sources_and_count_rises_once() {
+    let limits = Limits::default();
+    let at = |five: f64| LimitState {
+        five_hour: Some(UsageWindow { window_minutes: 300, used_percent: five, resets_at: Some(5000) }),
+        ..Default::default()
+    };
+    limits.record(at(10.), false);
+    assert!(!limits.web_fresh());
+    limits.record_web(at(10.));
+    assert!(limits.web_fresh());
+    assert_eq!(limits.latest().unwrap().activity, 0, "same numbers from the other source");
+    limits.record_web(at(12.));
+    let state = limits.latest().unwrap();
+    assert_eq!(state.activity, 1);
+    assert!(state.active_at.is_some());
+    limits.record(LimitState { note: Some("查询失败"), ..Default::default() }, false);
+    let kept = limits.latest().unwrap();
+    assert_eq!(kept.five_hour.unwrap().used_percent, 12.);
+    assert_eq!(kept.activity, 1);
+}

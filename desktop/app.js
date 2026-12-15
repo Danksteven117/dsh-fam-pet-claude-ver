@@ -78,7 +78,10 @@ function apply(snapshot, source = null) {
 }
 let pollTimer, revision = 0, suspended = false, resumed = false
 function samplePair(pair) {
-  const [codex, dsh, claude = null, limits = null] = pair
+  const [codex, dsh, session = null, limits = null, page = null] = pair
+  // A Claude Code session is richest, then a claude.ai tab via the extension;
+  // quota-only chat tracking fills in when neither is present.
+  const claude = session || page
   summaries = [claudeUsage(claude, limits), deepseekUsage(dsh), codexUsage(codex)]
   if (panel.isOpen) panel.refreshUsage()
   const result = follow(settings.source, codex, dsh, claude, limits)
@@ -100,7 +103,7 @@ async function poll() {
   if (suspended) return
   clearTimeout(pollTimer)
   const id = ++revision
-  const pair = await invoke('sample').catch(() => [null, null, null, null])
+  const pair = await invoke('sample').catch(() => [null, null, null, null, null])
   if (id !== revision) return
   samplePair(pair)
   pollTimer = setTimeout(poll, 1000)
