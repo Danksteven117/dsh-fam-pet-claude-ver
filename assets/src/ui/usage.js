@@ -19,13 +19,29 @@ function claudeQuota(window, now) {
   return quota(window, now)
 }
 
-export function claudeUsage(s, limits, now = Date.now()) {
+const LOGIN_HINT = '请在终端运行 claude 登录'
+
+// `relogin` is the desktop's 「刷新登录」 state: { busy, text, until }.
+// The button is offered only for an expired token; a missing credentials file
+// needs a real login, so that case gets a hint instead.
+export function claudeUsage(s, limits, now = Date.now(), relogin = null) {
   const metrics = [['5 小时已用', claudeQuota(limits?.fiveHour, now)], ['每周已用', claudeQuota(limits?.week, now)]]
-  if (limits?.note && !limits.fiveHour && !limits.week) metrics.splice(0, 2, ['额度', limits.note])
-  else if (limits?.note) metrics.push(['', limits.note])
+  const recent = relogin?.text && now < relogin.until ? relogin.text : null
+  let note = limits?.note === '需登录 Claude Code' ? LOGIN_HINT : limits?.note
+  let action = null
+  if (limits?.note === '凭据过期') {
+    if (recent && !relogin.busy) note = recent
+    action = relogin?.busy
+      ? { id: 'relogin', label: '刷新中…', disabled: true }
+      : { id: 'relogin', label: '刷新登录' }
+  } else if (recent) {
+    note = note ? note + ' · ' + recent : recent
+  }
+  if (note && !limits?.fiveHour && !limits?.week) metrics.splice(0, 2, ['额度', note])
+  else if (note) metrics.push(['', note])
   return {
-    label: 'Claude', online: !!s || !!(limits?.fiveHour || limits?.week),
-    title: s ? s.title : '聊天', metrics,
+    label: 'Claude', online: !!s || !!(limits?.fiveHour || limits?.week || limits?.note),
+    title: s ? s.title : '聊天', metrics, action,
   }
 }
 
@@ -43,7 +59,7 @@ export function deepseekUsage(s) {
 }
 
 // Titles come from local chats. Never interpolate them into HTML.
-export function createUsage(parent, scope) {
+export function createUsage(parent, scope, onAction = null) {
   const root = document.createElement('div')
   root.className = 'fam-usage'
   parent.appendChild(root)
@@ -82,6 +98,14 @@ export function createUsage(parent, scope) {
         if (hint) cell.title = hint
         add(cell, 'strong', value)
       }
+      // Buttons only in the panel, where clicks reach the desktop app.
+      if (row.action && onAction && scope === 'panel') {
+        const button = add(metrics, 'button', row.action.label)
+        button.type = 'button'
+        button.className = 'fam-act'
+        button.disabled = !!row.action.disabled
+        button.addEventListener('click', () => onAction(row.action.id))
+      }
     }
   }
 }
@@ -95,4 +119,6 @@ ${id} .fam-session>span {min-width:0;white-space:nowrap;overflow:hidden;text-ove
 ${id} .fam-metrics {justify-content:space-between;flex-wrap:wrap;gap:1px 6px}
 ${id} .fam-metrics span {white-space:nowrap}
 ${id} .fam-metrics strong {color:#ffbfda}
+${id} .fam-act {font:inherit;font-size:11px;padding:1px 8px;border-radius:6px;border:1px solid #c0628d;background:#4b2c46;color:#ffe3f0;cursor:pointer}
+${id} .fam-act:disabled {opacity:.6;cursor:default}
 `

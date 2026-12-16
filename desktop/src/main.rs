@@ -8,6 +8,7 @@ mod drag;
 mod fullscreen;
 mod instance;
 mod presence;
+mod relogin;
 mod tray;
 mod visibility;
 mod web;
@@ -29,6 +30,16 @@ fn claude_interface_open(test: bool) -> bool {
     claude::claude_window_visible()
         || web::active()
         || claude::cli_recent(std::time::SystemTime::now())
+}
+
+// 「刷新登录」: only ever started by a click in the panel.
+#[tauri::command]
+async fn refresh_login(limits: tauri::State<'_, claude::Limits>) -> Result<(), String> {
+    let limits = limits.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || relogin::refresh(&limits))
+        .await
+        .map_err(|_| relogin::RELOGIN.to_owned())?
+        .map_err(str::to_owned)
 }
 
 // 「休眠」: hide and pause, keep the process and tray icon; wake when Claude opens.
@@ -521,6 +532,7 @@ fn main() -> std::io::Result<()> {
             claude_context,
             doze,
             verify_doze,
+            refresh_login,
             autostart::autostart_get,
             autostart::autostart_set,
             dialogues::read_lines,

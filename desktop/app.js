@@ -82,12 +82,35 @@ function apply(snapshot, source = null) {
   }
 }
 let pollTimer, revision = 0, suspended = false, resumed = false
+// 「刷新登录」: runs `claude -p "ok"` once, only on click. Never automatic.
+let relogin = { busy: false, text: null, until: 0 }
+let lastLimits = null, lastSession = null
+async function refreshLogin() {
+  if (relogin.busy || testing) return
+  relogin = { busy: true, text: null, until: 0 }
+  redrawClaude()
+  try {
+    await invoke('refresh_login')
+    relogin = { busy: false, text: '已刷新', until: Date.now() + 8000 }
+  } catch (error) {
+    relogin = { busy: false, text: String(error), until: Date.now() + 20000 }
+  }
+  redrawClaude()
+  poll()
+}
+function redrawClaude() {
+  if (!summaries.length) return
+  summaries = [claudeUsage(lastSession, lastLimits, Date.now(), relogin), ...summaries.slice(1)]
+  if (panel.isOpen) panel.refreshUsage()
+}
 function samplePair(pair) {
   const [codex, dsh, session = null, limits = null, page = null] = pair
   // A Claude Code session is richest, then a claude.ai tab via the extension;
   // quota-only chat tracking fills in when neither is present.
   const claude = session || page
-  summaries = [claudeUsage(claude, limits), deepseekUsage(dsh), codexUsage(codex)]
+  lastSession = claude
+  lastLimits = limits
+  summaries = [claudeUsage(claude, limits, Date.now(), relogin), deepseekUsage(dsh), codexUsage(codex)]
   if (panel.isOpen) panel.refreshUsage()
   const result = follow(settings.source, codex, dsh, claude, limits, Date.now(), { quotaDrunk: settings.quotaDrunk })
   // The（额度）mark is for a Claude Code session switched to quota; a claude.ai
@@ -219,6 +242,7 @@ const panel = createPanel({
     panel.close()
   },
   onSleep: () => invoke('doze'),
+  onUsageAction: id => { if (id === 'relogin') refreshLogin() },
   onExit: () => invoke('quit'),
   onClose() {
     dialogues.hide()

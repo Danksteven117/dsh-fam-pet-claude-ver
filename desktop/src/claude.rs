@@ -15,7 +15,7 @@ use std::{
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -446,6 +446,7 @@ fn latest(
         .ok()?
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| !e.file_name().to_str().is_some_and(crate::relogin::is_relogin_project))
         .filter_map(|project| fs::read_dir(project.path()).ok())
         .flat_map(|dir| dir.flatten())
         .filter_map(|entry| {
@@ -624,6 +625,9 @@ fn any_recent(times: impl IntoIterator<Item = SystemTime>, now: SystemTime, wind
 
 // Main-session transcripts only, by modification time. Cheap enough every 2 s.
 pub fn cli_recent(now: SystemTime) -> bool {
+    if crate::relogin::cli_quiet() {
+        return false;
+    }
     let Some(projects) = home().map(|h| h.join("projects")) else {
         return false;
     };
@@ -633,6 +637,7 @@ pub fn cli_recent(now: SystemTime) -> bool {
     let times = dirs
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| !e.file_name().to_str().is_some_and(crate::relogin::is_relogin_project))
         .filter_map(|project| fs::read_dir(project.path()).ok())
         .flat_map(|dir| dir.flatten())
         .filter(|e| {
@@ -748,6 +753,10 @@ pub struct LimitState {
 }
 
 impl LimitState {
+    pub fn note(&self) -> Option<&'static str> {
+        self.note
+    }
+
     // Drunkenness for chat: the 5-hour window, unless it has already reset.
     pub fn five_hour_percent(&self) -> Option<u64> {
         let w = self.five_hour.as_ref()?;
@@ -796,8 +805,28 @@ struct LimitInner {
 // and the browser extension (claude.ai). Whichever answered last wins; rises are
 // counted across both so chat activity is not missed or doubled.
 #[derive(Default, Clone)]
-pub struct Limits(Arc<Mutex<LimitInner>>);
+pub struct Limits(Arc<Mutex<LimitInner>>, Arc<(Mutex<bool>, Condvar)>);
 impl Limits {
+    // Record a fresh result and cut the poll loop's current wait short, so a
+    // backoff from an expired token does not outlive the refresh.
+    pub fn record_now(&self, state: LimitState) {
+        self.record(state, false);
+        let (lock, wake) = &*self.1;
+        if let Ok(mut kicked) = lock.lock() {
+            *kicked = true;
+            wake.notify_all();
+        }
+    }
+    fn sleep(&self, wait: Duration) {
+        let (lock, wake) = &*self.1;
+        let Ok(kicked) = lock.lock() else {
+            std::thread::sleep(wait);
+            return;
+        };
+        if let Ok((mut kicked, _)) = wake.wait_timeout_while(kicked, wait, |k| !*k) {
+            *kicked = false;
+        }
+    }
     pub fn latest(&self) -> Option<LimitState> {
         self.0.lock().ok()?.state.clone()
     }
@@ -1034,7 +1063,7 @@ fn https_get(_: &str, _: &str, _: &str) -> Result<(u32, Vec<u8>), ()> {
 const BUSY_POLL: Duration = Duration::from_secs(180);
 const IDLE_POLL: Duration = Duration::from_secs(600);
 
-fn fetch_limits() -> (LimitState, Duration) {
+pub(crate) fn fetch_limits() -> (LimitState, Duration) {
     let note = |text| LimitState {
         note: Some(text),
         ..Default::default()
@@ -1072,7 +1101,7 @@ pub fn watch_limits(limits: Limits) {
     }
     loop {
         if limits.web_fresh() {
-            std::thread::sleep(BUSY_POLL);
+            limits.sleep(BUSY_POLL);
             continue;
         }
         let (state, wait) = fetch_limits();
@@ -1082,6 +1111,6 @@ pub fn watch_limits(limits: Limits) {
         } else {
             wait
         };
-        std::thread::sleep(wait);
+        limits.sleep(wait);
     }
 }

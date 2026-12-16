@@ -95,7 +95,7 @@ export function createPanel(opts) {
   root.setAttribute('role', 'dialog')
   root.setAttribute('aria-label', '梵·醺儿设置')
 
-  const renderUsage = opts.usage && createUsage(root, 'panel')
+  const renderUsage = opts.usage && createUsage(root, 'panel', opts.onUsageAction)
   function refreshUsage() {
     if (renderUsage) renderUsage(opts.usage())
   }

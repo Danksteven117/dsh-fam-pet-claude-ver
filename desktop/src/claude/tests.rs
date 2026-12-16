@@ -275,3 +275,34 @@ fn cli_activity_counts_only_recent_writes() {
     assert!(any_recent([now + Duration::from_secs(2)], now, CLI_RECENT), "clock skew: a future mtime is recent");
     assert!(!any_recent(std::iter::empty(), now, CLI_RECENT));
 }
+
+#[test]
+fn refresh_transcripts_are_never_followed() {
+    let root = std::env::temp_dir().join(format!("fam-claude-relogin-{}", std::process::id()));
+    let mine = root.join("C--proj-pet");
+    let refresh = root.join("C--Users-me-AppData-Local-Temp-femmesoule-relogin");
+    fs::create_dir_all(&mine).unwrap();
+    fs::create_dir_all(&refresh).unwrap();
+    fs::write(mine.join("s1.jsonl"), PROMPT).unwrap();
+    let mut activity = Activity::new();
+    let now = SystemTime::now();
+    latest(&root, None, &mut activity, now);
+    fs::write(refresh.join("r.jsonl"), PROMPT).unwrap();
+    let later = now + Duration::from_secs(60);
+    assert!(latest(&root, None, &mut activity, later).unwrap().1.ends_with("s1.jsonl"));
+    assert!(latest(&root, Some("r"), &mut activity, later).is_none());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn record_now_cuts_the_poll_wait_short() {
+    let limits = Limits::default();
+    let sleeper = limits.clone();
+    let start = Instant::now();
+    let handle = std::thread::spawn(move || sleeper.sleep(Duration::from_secs(30)));
+    std::thread::sleep(Duration::from_millis(100));
+    limits.record_now(LimitState::default());
+    handle.join().unwrap();
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(limits.latest().is_some());
+}

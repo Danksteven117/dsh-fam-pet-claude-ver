@@ -102,8 +102,8 @@
 - 右键面板的「醉度按 5 小时额度」（默认关闭）让 Code 会话也按 5 小时额度（Claude 的「当前会话」用量）计算醉度，动作照常按会话记录触发。窗口过了重置时间算 0%，查不到额度时仍按上下文。
 - 上下文窗口可在右键面板「上下文窗口」里选 自动 / 200K / 400K / 1M。优先级：面板选的固定值 > 环境变量 `FAM_CLAUDE_CONTEXT`（例如 `1000000`）> 自动判断。自动判断时，模型 ID 带 `[1m]`、`[400k]` 这类尺寸标记就按标记；否则默认 200K，单次请求超过 200K 时按 1M 计。切换后立即生效，不用等下一条回复。
 - 会话名优先取 `/rename` 设置的名称，其次是 Claude Code 生成的摘要，最后是项目文件夹名。
-- **额度**：读取 `.credentials.json` 里 Claude Code 的登录令牌，约每 2 分钟请求一次 `https://api.anthropic.com/api/oauth/usage`（Claude Code `/usage` 使用的接口，并非公开文档接口，格式可能变化）。令牌只读，不刷新、不写回、不记录，也不交给界面；请求禁止重定向和 Cookie。令牌过期时显示「凭据过期」，在 Claude Code 里随便发一条消息让它刷新即可。设置环境变量 `FAM_CLAUDE_LIMITS=off` 可完全关闭额度查询。
-- 只使用 Claude 桌面端聊天、从未登录 Claude Code 时，本机可能没有 `.credentials.json`。在终端运行一次 `claude` 并登录即可。
+- **额度**：读取 `.credentials.json` 里 Claude Code 的登录令牌，约每 3 分钟请求一次 `https://api.anthropic.com/api/oauth/usage`（Claude Code `/usage` 使用的接口，并非公开文档接口，格式可能变化）。令牌只读，不刷新、不写回、不记录，也不交给界面；请求禁止重定向和 Cookie。令牌过期时显示「凭据过期」。这个文件只有**命令行版** Claude Code 会刷新，Claude 桌面端的 Code 标签不会，所以只用桌面端时它经常过期。这时点右键面板额度那一行的「刷新登录」：醺儿会在后台（不弹窗口）运行一次你本机的 `claude -p "ok"`，由 Claude Code 自己换新令牌，完成后立即重新查询额度。每次会消耗极少量额度，所以只在你点击时运行，绝不自动运行。醺儿自己仍然不读取刷新令牌、不写凭据文件，命令行的输出也不保存。它按顺序查找 `%USERPROFILE%\.local\bin\claude.exe` 和 PATH 里的 `claude.exe` / `claude.cmd`，并跳过 Claude 桌面端自带的 `claude.exe`；找不到时提示「未找到 Claude Code 命令行」。这次运行的会话记录写在 `%TEMP%\femmesoule-relogin` 对应的项目目录里，醺儿不会跟随它，也不会因它从休眠中醒来。设置环境变量 `FAM_CLAUDE_LIMITS=off` 可完全关闭额度查询。
+- 只使用 Claude 桌面端聊天、从未登录 Claude Code 时，本机可能没有 `.credentials.json`，面板会提示「请在终端运行 claude 登录」。这种情况「刷新登录」帮不上忙，需要在终端运行一次 `claude` 并登录。
 
 ## 从仓库根目录构建
 

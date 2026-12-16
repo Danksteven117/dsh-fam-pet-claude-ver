@@ -88,8 +88,8 @@ test('Claude 额度不依赖会话在线，凭据问题显示提示而非过期�
   assert.equal(offline.title, '聊天')
   assert.equal(offline.metrics[0][1], '42.5%')
   assert.equal(claudeUsage(null, limits, 3000000).metrics[0][1], '已重置')
-  assert.deepEqual(claudeUsage({ title: 'x' }, { note: '需登录 Claude Code' }).metrics, [['额度', '需登录 Claude Code']])
-  assert.equal(claudeUsage(null, { note: '凭据过期' }).online, false)
+  assert.deepEqual(claudeUsage({ title: 'x' }, { note: '需登录 Claude Code' }).metrics, [['额度', '请在终端运行 claude 登录']])
+  assert.equal(claudeUsage(null, { note: '凭据过期' }).online, true, '凭据问题也要显示出来，才能点刷新登录')
   assert.equal(claudeUsage(null, { ...limits, note: '查询失败' }, 0).metrics.length, 3)
   assert.equal(claudeUsage(null, null).online, false)
 })
@@ -147,4 +147,44 @@ test('上下文窗口选项：自动在最前，固定值转成 token 数，未�
   const marked = quotaDrunk({ used: 9, capacity: 200000 }, { fiveHour: { used_percent: 46, resets_at: now / 1000 + 60 } }, now)
   assert.deepEqual([marked.used, marked.capacity, marked.quota], [46, 100, true])
   assert.equal(quotaDrunk({ used: 9, capacity: 200000 }, { note: '凭据过期' }, now).quota, undefined, '退回上下文时不标注')
+})
+
+test('「刷新登录」只在凭据过期时出现：点击后禁用，失败显示原因，成功显示已刷新；缺凭据只给提示', async () => {
+  const { claudeUsage } = await import('../assets/src/ui/usage.js')
+  const now = 1_800_000_000_000
+  const expired = { note: '凭据过期' }
+  assert.deepEqual(claudeUsage(null, expired, now).action, { id: 'relogin', label: '刷新登录' })
+  assert.deepEqual(claudeUsage(null, expired, now, { busy: true }).action, { id: 'relogin', label: '刷新中…', disabled: true })
+  const failed = claudeUsage(null, expired, now, { busy: false, text: '未找到 Claude Code 命令行', until: now + 1 })
+  assert.deepEqual(failed.metrics, [['额度', '未找到 Claude Code 命令行']])
+  assert.equal(failed.action.label, '刷新登录', '可以再试')
+  assert.deepEqual(claudeUsage(null, expired, now, { text: '旧错误', until: now - 1 }).metrics, [['额度', '凭据过期']], '过期的提示不再显示')
+  const missing = claudeUsage(null, { note: '需登录 Claude Code' }, now)
+  assert.equal(missing.action, null)
+  assert.deepEqual(missing.metrics, [['额度', '请在终端运行 claude 登录']])
+  const done = claudeUsage(null, { fiveHour: { used_percent: 3 }, week: { used_percent: 9 } }, now, { text: '已刷新', until: now + 1 })
+  assert.equal(done.action, null)
+  assert.deepEqual(done.metrics.at(-1), ['', '已刷新'])
+})
+
+test('用量区只在面板里渲染刷新按钮，并把点击交给桌面版', async () => {
+  const { createUsage } = await import('../assets/src/ui/usage.js')
+  const made = []
+  const node = tag => {
+    const n = { tag, children: [], listeners: {}, set textContent(v) { if (v === '') this.children = []; else this.text = v }, get textContent() { return this.text || '' },
+      appendChild(c) { this.children.push(c); made.push(c); return c }, addEventListener(t, f) { this.listeners[t] = f } }
+    return n
+  }
+  globalThis.document = { createElement: node }
+  const clicks = []
+  const rows = [{ label: 'Claude', online: true, title: 't', metrics: [['额度', '凭据过期']], action: { id: 'relogin', label: '刷新登录' } }]
+  createUsage(node('div'), 'panel', id => clicks.push(id))(rows)
+  const button = made.find(n => n.tag === 'button')
+  assert.equal(button.text, '刷新登录')
+  button.listeners.click()
+  assert.deepEqual(clicks, ['relogin'])
+  made.length = 0
+  createUsage(node('div'), 'bubble', id => clicks.push(id))(rows, {})
+  assert.equal(made.some(n => n.tag === 'button'), false, '气泡里不放按钮')
+  delete globalThis.document
 })
