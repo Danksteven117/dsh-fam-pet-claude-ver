@@ -58,6 +58,9 @@ struct Tab {
     visible: bool,
     seen: Instant,
     touched: Instant,
+    // Wall-clock twin of `touched`, sent so the frontend can compare it with
+    // a Claude Code session's last record.
+    touched_at: SystemTime,
 }
 
 #[derive(Default)]
@@ -75,6 +78,12 @@ pub struct Snapshot {
     pub running: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<&'static str>,
+    // Last reply start/end or streaming report, unix milliseconds.
+    pub active_at: Option<u64>,
+}
+
+fn unix_ms(t: SystemTime) -> Option<u64> {
+    t.duration_since(UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
 }
 
 fn rank(action: Option<&'static str>) -> u8 {
@@ -114,6 +123,7 @@ impl Web {
             visible: false,
             seen: now,
             touched: now,
+            touched_at: SystemTime::now(),
         });
         tab.title = title;
         tab.streaming = message.streaming;
@@ -121,6 +131,7 @@ impl Web {
         tab.seen = now;
         if event.is_some() || message.streaming {
             tab.touched = now;
+            tab.touched_at = SystemTime::now();
         }
         if let Some(action) = event {
             if rank(Some(action)) >= rank(inner.action) {
@@ -153,6 +164,7 @@ impl Web {
             capacity: None,
             running: inner.tabs.values().any(|t| t.streaming),
             action: None,
+            active_at: unix_ms(tab.touched_at),
         };
         Some(Snapshot {
             action: inner.action.take(),

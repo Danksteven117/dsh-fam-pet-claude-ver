@@ -28,10 +28,13 @@ pub fn is_relogin_project(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(WORK_DIR)
 }
 
-// Claude Desktop ships its own claude.exe; it is not the CLI.
+// Claude Desktop ships its own claude.exe, and its Code tab bundles a Claude
+// Code engine under Claude-Data; neither is the user's CLI.
 fn is_desktop_app(path: &Path) -> bool {
     let p = path.to_string_lossy().to_ascii_lowercase().replace('/', "\\");
-    p.contains("\\anthropicclaude\\") || p.contains("\\windowsapps\\")
+    ["\\anthropicclaude\\", "\\windowsapps\\", "\\claude-data\\"]
+        .iter()
+        .any(|part| p.contains(part))
 }
 
 // In order: the native installer's location, then PATH (exe before cmd).

@@ -1,6 +1,9 @@
 // Runs on claude.ai. Reports reply start/end, the tab title and account usage
 // to the background worker, which forwards them to the pet on 127.0.0.1.
 ;(function () {
+  // A copy left from before an extension update can still be running here;
+  // stop it so only this one reports.
+  try { globalThis.__famContent?.stop() } catch {}
   const D = globalThis.FamDetect
   const HEARTBEAT_MS = 5000
   const USAGE_VISIBLE_MS = 60 * 1000
@@ -95,6 +98,7 @@
     document.removeEventListener('keydown', onKey, true)
   }
 
+  globalThis.__famContent = { stop }
   observer.observe(document.documentElement, {
     subtree: true, childList: true, attributes: true,
     attributeFilter: ['data-is-streaming', 'aria-label', 'disabled'],

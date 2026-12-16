@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "梵·醺儿 · Claude 网页联动",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "让本机的梵·醺儿桌宠跟随 claude.ai：生成中思考、回复结束干杯、额度实时显示。只读状态与标题，不读消息内容，只发往本机 127.0.0.1。",
   "icons": {
     "16": "icons/icon16.png",
@@ -9,18 +9,34 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "host_permissions": ["https://claude.ai/*", "http://127.0.0.1:48217/*"],
-  "background": { "service_worker": "background.js" },
+  "permissions": [
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://claude.ai/*",
+    "http://127.0.0.1:48217/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
-      "matches": ["https://claude.ai/*"],
-      "js": ["detect.js", "content.js"],
+      "matches": [
+        "https://claude.ai/*"
+      ],
+      "js": [
+        "detect.js",
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
   "action": {
     "default_title": "梵·醺儿 · Claude 网页联动",
     "default_popup": "popup.html",
-    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" }
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
   }
 }

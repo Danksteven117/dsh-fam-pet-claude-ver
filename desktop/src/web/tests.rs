@@ -47,3 +47,16 @@ fn usage_from_the_page_feeds_the_shared_limits() {
     web.apply(message(r#"{"type":"state","tab":1,"usage":{"five_hour":{"utilization":9,"resets_at":"2026-12-15T22:00:01.000000+00:00"},"seven_day":null}}"#), &limits, t0);
     assert_eq!(limits.latest().unwrap().activity, 1, "1 s reset jitter is the same window");
 }
+
+#[test]
+fn snapshot_reports_when_the_page_was_last_active() {
+    let web = Web::default();
+    let limits = Limits::default();
+    let t0 = Instant::now();
+    let before = unix_ms(SystemTime::now()).unwrap();
+    web.apply(message(r#"{"type":"state","tab":1,"streaming":true,"event":"start"}"#), &limits, t0);
+    let at = web.snapshot(t0).unwrap().active_at.unwrap();
+    assert!(at >= before && at <= unix_ms(SystemTime::now()).unwrap());
+    let json = serde_json::to_value(web.snapshot(t0).unwrap()).unwrap();
+    assert!(json.get("activeAt").is_some());
+}

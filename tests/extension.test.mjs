@@ -36,11 +36,11 @@ test('扩展：标题、会话 ID、组织 ID 与额度只取需要的字段', (
   assert.equal(D.pickUsage({ five_hour: null, seven_day: null }), null)
 })
 
-test('扩展清单：只申请 claude.ai 与本机端口，不要额外权限', () => {
+test('扩展清单：只申请 claude.ai、本机端口和补注入用的 scripting', () => {
   const m = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8'))
   assert.equal(m.manifest_version, 3)
   assert.deepEqual(m.host_permissions, ['https://claude.ai/*', 'http://127.0.0.1:48217/*'])
-  assert.equal(m.permissions, undefined)
+  assert.deepEqual(m.permissions, ['scripting'])
   const rust = readFileSync(new URL('../desktop/src/web.rs', import.meta.url), 'utf8')
   assert.match(rust, /pub const PORT: u16 = 48217;/)
 })

@@ -158,6 +158,9 @@ pub struct Snapshot {
     action: Option<&'static str>,
     #[serde(skip)]
     active_at: Option<SystemTime>,
+    // `active_at` for the frontend, unix milliseconds, set on each poll.
+    #[serde(rename = "activeAt")]
+    active_ms: Option<u64>,
     #[serde(skip)]
     named: Option<String>,
     #[serde(skip)]
@@ -694,7 +697,9 @@ impl Monitor {
             .is_none_or(|t| t.elapsed() >= Duration::from_secs(5))
         {
             self.scanned = Some(Instant::now());
-            self.process = claude_process();
+            // A visible Claude window, not just a process: Claude Desktop keeps
+            // claude.exe running in the background after its window closes.
+            self.process = claude_window_visible();
             let now = SystemTime::now();
             let found = latest(
                 self.projects.as_ref()?,
@@ -725,6 +730,10 @@ impl Monitor {
             .used
             .map(|used| context_window(result.model.as_deref(), used));
         let active_at = result.active_at.or_else(|| metadata.modified().ok())?;
+        result.active_ms = active_at
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_millis() as u64);
         if active_at.elapsed().unwrap_or_default() > IDLE {
             result.running = false;
         }

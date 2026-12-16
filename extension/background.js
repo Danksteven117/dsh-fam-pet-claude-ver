@@ -26,3 +26,12 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 })
 
 chrome.tabs.onRemoved.addListener(tab => post({ type: 'closed', tab }))
+
+// Tabs opened before the extension was installed or updated have no content
+// script yet (or an orphaned old one). Inject into them so no reload is needed.
+chrome.runtime.onInstalled.addListener(async () => {
+  const tabs = await chrome.tabs.query({ url: 'https://claude.ai/*' }).catch(() => [])
+  for (const tab of tabs) {
+    chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['detect.js', 'content.js'] }).catch(() => {})
+  }
+})

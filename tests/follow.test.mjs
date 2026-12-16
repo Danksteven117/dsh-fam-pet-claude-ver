@@ -188,3 +188,18 @@ test('用量区只在面板里渲染刷新按钮，并把点击交给桌面版',
   assert.equal(made.some(n => n.tag === 'button'), false, '气泡里不放按钮')
   delete globalThis.document
 })
+
+test('Code 会话和网页同时在线时：谁在生成跟谁，都空闲或都在生成时跟最近有动静的', async () => {
+  const { pickClaude } = await import('../desktop/follow.js')
+  const session = { title: 'Code', running: false, activeAt: 1000 }
+  const page = { title: '网页', running: false, activeAt: 2000 }
+  assert.equal(pickClaude(session, null), session)
+  assert.equal(pickClaude(null, page), page)
+  assert.equal(pickClaude(null, null), null)
+  assert.equal(pickClaude(session, page), page, '网页更近')
+  assert.equal(pickClaude({ ...session, activeAt: 3000 }, page).title, 'Code', 'Code 更近')
+  assert.equal(pickClaude(session, { ...page, running: true, activeAt: 1 }).title, '网页', '网页在生成')
+  assert.equal(pickClaude({ ...session, running: true }, page).title, 'Code', 'Code 在生成')
+  assert.equal(pickClaude({ ...session, running: true, activeAt: 5000 }, { ...page, running: true }).title, 'Code', '都在生成看谁更近')
+  assert.equal(pickClaude({ running: false }, { running: false }).running, false, '缺时间戳时退回会话')
+})

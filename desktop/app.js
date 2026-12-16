@@ -13,7 +13,7 @@ import { createScoot } from '../assets/src/core/scoot.js'
 import manifest from '../assets/src/pet/manifest.json'
 import { createDialogueEditor } from './dialogues.js'
 import { verify } from './verify.js'
-import { contextChoices, contextOrder, contextTokens, createFollower, sources } from './follow.js'
+import { contextChoices, contextOrder, contextTokens, createFollower, pickClaude, sources } from './follow.js'
 import { checkRelease } from '../assets/src/shared/updates.js'
 const RELEASE_API = 'https://api.github.com/repos/Danksteven117/dsh-fam-pet-claude-ver/releases/latest'
 import { version } from './tauri.conf.json'
@@ -105,9 +105,9 @@ function redrawClaude() {
 }
 function samplePair(pair) {
   const [codex, dsh, session = null, limits = null, page = null] = pair
-  // A Claude Code session is richest, then a claude.ai tab via the extension;
-  // quota-only chat tracking fills in when neither is present.
-  const claude = session || page
+  // A Claude Code session or a claude.ai tab via the extension, whichever is
+  // busier or more recent; quota-only chat tracking fills in when neither is.
+  const claude = pickClaude(session, page)
   lastSession = claude
   lastLimits = limits
   summaries = [claudeUsage(claude, limits, Date.now(), relogin), deepseekUsage(dsh), codexUsage(codex)]
@@ -115,7 +115,7 @@ function samplePair(pair) {
   const result = follow(settings.source, codex, dsh, claude, limits, Date.now(), { quotaDrunk: settings.quotaDrunk })
   // The（额度）mark is for a Claude Code session switched to quota; a claude.ai
   // tab is always measured by quota and keeps the plain label.
-  if (result.snapshot?.quota && !session) delete result.snapshot.quota
+  if (result.snapshot?.quota && claude !== session) delete result.snapshot.quota
   if (resumed && result.snapshot) result.snapshot.action = null
   if (result.switched || resumed) {
     stopScoot()

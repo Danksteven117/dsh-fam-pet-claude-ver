@@ -25,6 +25,7 @@ fn cli_candidates_prefer_native_install_and_skip_claude_desktop() {
     );
     assert!(is_desktop_app(Path::new(r"C:\Users\me\AppData\Local\AnthropicClaude\claude.exe")));
     assert!(is_desktop_app(Path::new(r"C:\Program Files\WindowsApps\Claude_1.0\claude.exe")));
+    assert!(is_desktop_app(Path::new(r"C:\Users\me\AppData\Local\Claude-Data\x\claude-code\2.1.345\claude.exe")));
     assert!(!is_desktop_app(Path::new(r"C:\Users\me\.local\bin\claude.exe")));
     assert!(candidates(None, None).is_empty());
 }

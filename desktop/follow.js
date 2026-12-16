@@ -49,6 +49,15 @@ export function quotaDrunk(claude, limits, now = Date.now()) {
   return used === null ? claude : { ...claude, used, capacity: 100, quota: true }
 }
 
+// A Claude Code session and a claude.ai tab can both be live (Claude Desktop
+// keeps running in the background). Follow the one that is writing; when both
+// or neither are, follow the one with the latest activity.
+export function pickClaude(session, page) {
+  if (!session || !page) return session || page || null
+  if (!!page.running !== !!session.running) return page.running ? page : session
+  return (page.activeAt || 0) > (session.activeAt || 0) ? page : session
+}
+
 // Update every baseline even while a source is inactive. Never replay its past actions.
 export function createFollower() {
   let previous = null
