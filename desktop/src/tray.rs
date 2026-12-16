@@ -74,6 +74,7 @@ pub enum Action {
     Settings,
     Updates,
     Home,
+    Sleep,
 }
 
 pub struct Controls {
@@ -91,14 +92,17 @@ pub fn install(window: &WebviewWindow) -> tauri::Result<Controls> {
     let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
     let updates = MenuItem::with_id(app, "updates", "检查更新", true, None::<&str>)?;
     let home = MenuItem::with_id(app, "home", "归位", true, None::<&str>)?;
+    let sleep = MenuItem::with_id(app, "sleep", "休眠", true, None::<&str>)?;
     let exit = MenuItem::with_id(app, "exit", "退出", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&toggle, &settings, &updates, &home, &separator, &exit])?;
+    let menu = Menu::with_items(
+        app,
+        &[&toggle, &settings, &updates, &home, &separator, &sleep, &exit],
+    )?;
     let (tx, actions) = channel();
     let click = tx.clone();
-    if crate::verifying() {
-        app.manage(tx.clone());
-    }
+    // The panel's 「休眠」 button reaches the cursor loop through this sender.
+    app.manage(tx.clone());
     TrayIconBuilder::with_id(ID)
         .tooltip(TITLE)
         .icon(icon.clone())
@@ -122,6 +126,7 @@ pub fn install(window: &WebviewWindow) -> tauri::Result<Controls> {
                 "settings" => Action::Settings,
                 "updates" => Action::Updates,
                 "home" => Action::Home,
+                "sleep" => Action::Sleep,
                 "exit" => {
                     if let Some(win) = app.get_webview_window(&label) {
                         let _ = win.close();
@@ -142,11 +147,14 @@ pub fn install(window: &WebviewWindow) -> tauri::Result<Controls> {
     Ok(Controls { actions, toggle })
 }
 
-pub fn test_toggle(window: &WebviewWindow) -> bool {
+pub fn send(window: &WebviewWindow, action: Action) -> bool {
     window
-        .state::<Sender<Action>>()
-        .send(Action::Toggle)
-        .is_ok()
+        .try_state::<Sender<Action>>()
+        .is_some_and(|tx| tx.send(action).is_ok())
+}
+
+pub fn test_toggle(window: &WebviewWindow) -> bool {
+    send(window, Action::Toggle)
 }
 
 #[test]

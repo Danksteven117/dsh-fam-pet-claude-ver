@@ -118,7 +118,9 @@
 | 环境变量 `CODEX_HOME` / `FAM_CODEX_THREAD` | 自定义 Codex 目录、指定追踪某个会话 ID（可选） |
 | `%USERPROFILE%\.claude\projects\*\*.jsonl` | Claude Code 会话记录，提取事件类型、时间戳、token 用量、模型 ID、会话摘要/名称和项目文件夹名 |
 | `%USERPROFILE%\.claude\.credentials.json` | 只取 Claude Code 的访问令牌及其过期时间，用于查询额度；不使用刷新令牌，不写回 |
-| 进程列表 | 约每 2–5 秒判断一次是否存在 `claude.exe`，用于决定 Claude 是否在线、是否显示桌宠、额度查询频率 |
+| 进程列表 | 约每 2–5 秒判断一次是否存在 `claude.exe`，用于决定 Claude 是否在线和额度查询频率 |
+| 顶层窗口列表 | 「仅随 Claude 显示」开启或休眠时，约每 2 秒枚举一次顶层窗口：只看是否可见、是否被系统隐藏、标题是否为空（不读取标题内容），以及所属进程的程序路径是否为 `claude.exe` |
+| `%USERPROFILE%\.claude\projects` 下会话记录的修改时间 | 同上，判断 Claude Code 是否在最近 10 秒内有活动；只读修改时间，不读内容 |
 | 环境变量 `CLAUDE_CONFIG_DIR` / `FAM_CLAUDE_SESSION` / `FAM_CLAUDE_CONTEXT` / `FAM_CLAUDE_LIMITS` | 自定义 Claude 目录、固定会话、上下文窗口、关闭额度查询（可选） |
 
 **网络请求（Claude 额度）**：Claude 开着时约每 3 分钟、否则约每 10 分钟（被限流时 15 分钟）用 WinHTTP 向 `https://api.anthropic.com/api/oauth/usage` 发送一次 GET，携带 `Authorization: Bearer <令牌>`。只解析 `five_hour` 与 `seven_day` 的使用率和重置时间。禁止重定向与 Cookie，令牌不写日志、不进入 WebView。

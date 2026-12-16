@@ -161,15 +161,23 @@ export async function verify({ player, machine, manifest, apply, snapshot, mask,
   // The native window can be visible before WebView2 presents the incoming clip.
   await waitFor(() => !player.isPaused && !player.video.paused, 'Playback did not resume')
   const resumed = !player.isPaused && !player.video.paused
+  // 休眠: hidden with the process alive, then woken by a Claude window opening.
+  let dozed = false, awake = false
+  window.addEventListener('fam-pause', () => { dozed = player.isPaused && player.video.paused }, { once: true })
+  window.addEventListener('fam-verified-awake', () => { awake = true }, { once: true })
+  await invoke('verify_doze')
+  await waitFor(() => awake, 'Sleep did not wake when Claude opened', 400)
+  await waitFor(() => !player.isPaused && !player.video.paused, 'Playback did not resume after sleep')
+  const woke = dozed && awake && !player.isPaused
   const stationary = beforeOpen.every((v,i) => whileOpen[i] === v && afterClose[i] === v)
   const summaryStayed = checkRows(editor)
   const scoot = await verifyScoot({ machine, interact, apply, samplePair, settings, anchor, toggleMenu, bubble })
   const updates = await verifyUpdates(panel, toggleMenu)
-  const ok = updates && library && buttons.join(',') === '台词库,归位,退出,完成' && !panel.isOpen && scoot.ok && usage && onlyUsage && onlyTitle && summary && summaryStayed && privateBubble && !lowered && raised && paused && resumed &&
+  const ok = updates && library && buttons.join(',') === '台词库,归位,休眠,退出,完成' && !panel.isOpen && scoot.ok && usage && onlyUsage && onlyTitle && summary && summaryStayed && privateBubble && !lowered && raised && paused && resumed && woke &&
     selected && stationary && styled && controls && updated && problems.length === 0 && mask.includes(0) && mask.includes(1) &&
     states.join(',') === 'lean,idle_b2,idle_c3,deal_b,compaction,lean,drink'
   return { ok, styled, controls, updated, selected, stationary, beforeOpen, whileOpen, afterClose, decoded, problems, states, runtime: navigator.userAgent,
-    updates, library, usage, onlyUsage, onlyTitle, summary, privateBubble, lowered, raised, paused, resumed, visibleAgain, scoot, buttons,
+    updates, library, usage, onlyUsage, onlyTitle, summary, privateBubble, lowered, raised, paused, resumed, visibleAgain, dozed, awake, woke, scoot, buttons,
     hasTitle: !!snapshot?.title, hasFiveHour: !!snapshot?.fiveHour, hasWeek: !!snapshot?.week,
     used: snapshot?.used, capacity: snapshot?.capacity, running: snapshot?.running }
 }

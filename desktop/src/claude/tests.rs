@@ -252,3 +252,26 @@ fn panel_context_values_outside_range_mean_automatic() {
     assert_eq!(panel_value(Some(0)), 0);
     assert_eq!(panel_value(Some(50_000_000)), 0);
 }
+
+#[test]
+fn claude_windows_are_visible_uncloaked_titled_claude_exe() {
+    let exe = Some(r"C:\Users\me\AppData\Local\AnthropicClaude\app-1.0\Claude.exe");
+    assert!(is_claude_window(true, false, 6, exe));
+    assert!(!is_claude_window(false, false, 6, exe), "hidden to tray");
+    assert!(!is_claude_window(true, true, 6, exe), "cloaked");
+    assert!(!is_claude_window(true, false, 0, exe), "untitled helper");
+    assert!(!is_claude_window(true, false, 6, Some(r"C:\Windows\explorer.exe")));
+    assert!(!is_claude_window(true, false, 6, Some(r"C:\x\notclaude.exe")));
+    assert!(!is_claude_window(true, false, 6, None), "process not readable");
+    assert!(exe_is_claude("claude.exe") && exe_is_claude("/opt/x/CLAUDE.EXE"));
+}
+
+#[test]
+fn cli_activity_counts_only_recent_writes() {
+    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    assert!(any_recent([now - Duration::from_secs(3)], now, CLI_RECENT));
+    assert!(any_recent([now - CLI_RECENT], now, CLI_RECENT));
+    assert!(!any_recent([now - Duration::from_secs(11), now - Duration::from_secs(600)], now, CLI_RECENT));
+    assert!(any_recent([now + Duration::from_secs(2)], now, CLI_RECENT), "clock skew: a future mtime is recent");
+    assert!(!any_recent(std::iter::empty(), now, CLI_RECENT));
+}

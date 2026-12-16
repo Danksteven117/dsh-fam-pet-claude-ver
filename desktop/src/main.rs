@@ -9,14 +9,62 @@ mod fullscreen;
 mod instance;
 mod presence;
 mod tray;
+mod visibility;
 mod web;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{sync::Mutex, thread, time::Duration};
 use tauri::{Manager, WebviewWindow};
 
 static VERIFIED_CURSOR_RECOVERY: AtomicBool = AtomicBool::new(false);
-// Hide (like the tray) while no Claude Desktop / Claude Code process is running.
+// Hide while no Claude interface is open (see claude::claude_window_visible).
 static CLAUDE_ONLY: AtomicBool = AtomicBool::new(false);
+// Self-check only: stands in for "a Claude window is open" so --verify can
+// exercise waking from sleep without a real Claude.
+static VERIFY_CLAUDE_OPEN: AtomicBool = AtomicBool::new(false);
+
+fn claude_interface_open(test: bool) -> bool {
+    if test {
+        return VERIFY_CLAUDE_OPEN.load(Ordering::Relaxed);
+    }
+    claude::claude_window_visible()
+        || web::active()
+        || claude::cli_recent(std::time::SystemTime::now())
+}
+
+// 「休眠」: hide and pause, keep the process and tray icon; wake when Claude opens.
+#[tauri::command]
+fn doze(window: WebviewWindow) -> bool {
+    tray::send(&window, tray::Action::Sleep)
+}
+
+#[tauri::command]
+fn verify_doze(window: WebviewWindow) {
+    if !verifying() {
+        return;
+    }
+    thread::spawn(move || {
+        VERIFY_CLAUDE_OPEN.store(false, Ordering::Relaxed);
+        if !tray::send(&window, tray::Action::Sleep) {
+            return;
+        }
+        // Let at least one probe see Claude closed, then open it.
+        thread::sleep(Duration::from_millis(2600));
+        let asleep = !window.is_visible().unwrap_or(true) && tray::registered(&window);
+        VERIFY_CLAUDE_OPEN.store(true, Ordering::Relaxed);
+        let mut awake = false;
+        for _ in 0..200 {
+            if window.is_visible().unwrap_or(false) {
+                awake = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        VERIFY_CLAUDE_OPEN.store(false, Ordering::Relaxed);
+        if asleep && awake {
+            let _ = window.eval("window.dispatchEvent(new Event('fam-verified-awake'))");
+        }
+    });
+}
 
 #[tauri::command]
 fn claude_context(tokens: Option<u64>) {
@@ -272,15 +320,12 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
     let mut simulate_unavailable = test;
     let start = std::time::Instant::now();
     let mut suspended = false;
-    let mut hidden = false;
+    let mut shown = visibility::Visibility::default();
     let mut fullscreen = false;
     let mut pending = None;
     let mut checked = None;
-    let mut claude_open = true;
-    // A tray click or a second launch shows her even while Claude is closed,
-    // until Claude next opens (then closing Claude hides her again).
-    let mut forced = false;
     let mut probed: Option<std::time::Instant> = None;
+    let mut labelled_away = false;
     loop {
         // A locked desktop can reject cursor queries for minutes. Slow down
         // until they succeed, but still handle tray commands and wake signals.
@@ -299,21 +344,26 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
         };
         match action {
             Ok(action) => {
-                hidden = action == tray::Action::Toggle && !hidden && (claude_open || forced);
-                forced = !hidden && !claude_open;
-                pending = (!hidden).then_some(action);
-                let _ = controls.toggle.set_text(if hidden {
-                    "显示醺儿"
-                } else {
-                    "隐藏醺儿"
-                });
+                let command = match action {
+                    tray::Action::Toggle => visibility::Command::Toggle,
+                    tray::Action::Show => visibility::Command::Show,
+                    tray::Action::Sleep => visibility::Command::Sleep,
+                    tray::Action::Settings | tray::Action::Updates | tray::Action::Home => {
+                        visibility::Command::Open
+                    }
+                };
+                pending = shown.command(command).then_some(action);
+                if command == visibility::Command::Sleep {
+                    // Probe right away so the closed → open edge has a baseline.
+                    probed = None;
+                }
                 checked = None;
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
         }
         if !test
-            && !hidden
+            && !shown.away()
             && checked.is_none_or(|t: std::time::Instant| t.elapsed() >= Duration::from_millis(350))
         {
             checked = Some(std::time::Instant::now());
@@ -322,20 +372,23 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
                 fullscreen = covered;
             }
         }
-        if CLAUDE_ONLY.load(Ordering::Relaxed) {
+        let claude_only = CLAUDE_ONLY.load(Ordering::Relaxed);
+        if shown.needs_probe(claude_only) {
             if probed.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
                 probed = Some(std::time::Instant::now());
-                let open = claude::claude_process() || web::active();
-                if open && !claude_open {
-                    forced = false;
-                }
-                claude_open = open;
+                shown.probe(claude_interface_open(test));
             }
         } else {
-            claude_open = true;
+            shown.unprobed();
         }
-        // Leaving fullscreen must not undo an explicit hide from the tray.
-        let pause = hidden || fullscreen || !(claude_open || forced);
+        if shown.away() != labelled_away {
+            labelled_away = shown.away();
+            let _ = controls
+                .toggle
+                .set_text(if labelled_away { "显示醺儿" } else { "隐藏醺儿" });
+        }
+        // Leaving fullscreen must not undo an explicit hide or sleep.
+        let pause = shown.paused(fullscreen, claude_only);
         if pause != suspended && fullscreen::suspend(&window, pause).is_ok() {
             suspended = pause;
         }
@@ -357,7 +410,7 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
                 tray::Action::Home => {
                     let _ = window.eval("window.dispatchEvent(new Event('fam-home'))");
                 }
-                tray::Action::Toggle | tray::Action::Show => {}
+                tray::Action::Toggle | tray::Action::Show | tray::Action::Sleep => {}
             }
         }
         let sample = if std::mem::take(&mut simulate_unavailable) {
@@ -466,6 +519,8 @@ fn main() -> std::io::Result<()> {
             open_release,
             claude_only,
             claude_context,
+            doze,
+            verify_doze,
             autostart::autostart_get,
             autostart::autostart_set,
             dialogues::read_lines,

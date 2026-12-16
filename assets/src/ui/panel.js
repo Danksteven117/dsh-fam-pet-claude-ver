@@ -244,6 +244,14 @@ export function createPanel(opts) {
   bDone.textContent = '完成'
   bDone.addEventListener('click', function () { close() })
   acts.appendChild(bResetPos)
+  if (opts.desktop && opts.onSleep) {
+    const doze = el('button')
+    doze.type = 'button'
+    doze.textContent = '休眠'
+    doze.title = '藏到托盘，打开 Claude 时自动出现'
+    doze.addEventListener('click', function () { close(); opts.onSleep() })
+    acts.appendChild(doze)
+  }
   if (opts.onExit) {
     const exit = el('button')
     exit.type = 'button'

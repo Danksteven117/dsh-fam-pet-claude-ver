@@ -511,6 +511,139 @@ pub fn claude_process() -> bool {
     false
 }
 
+// ---------------------------------------------------------------- presence
+//
+// "A Claude interface is open" means one of: a visible window of claude.exe
+// (Claude Desktop; minimized counts, hidden-to-tray does not), a Claude Code
+// transcript written in the last few seconds (the CLI lives in a terminal
+// window, not its own), or a claude.ai tab reported by the extension.
+
+fn exe_is_claude(path: &str) -> bool {
+    path.rsplit(['\\', '/'])
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case("claude.exe"))
+}
+
+// IsWindowVisible stays true for minimized windows; cloaked covers windows on
+// other virtual desktops' shells and UWP-style hidden frames.
+fn is_claude_window(visible: bool, cloaked: bool, title_len: i32, exe: Option<&str>) -> bool {
+    visible && !cloaked && title_len > 0 && exe.is_some_and(exe_is_claude)
+}
+
+#[cfg(windows)]
+fn process_path(pid: u32) -> Option<String> {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+        },
+    };
+    // SAFETY: the handle is closed before returning; size is the buffer length.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut size = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut size);
+        CloseHandle(handle);
+        (ok != 0).then(|| String::from_utf16_lossy(&buf[..size as usize]))
+    }
+}
+
+#[cfg(windows)]
+pub fn claude_window_visible() -> bool {
+    use std::ffi::c_void;
+    use windows_sys::Win32::{
+        Foundation::{HWND, LPARAM},
+        Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
+        UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible,
+        },
+    };
+    struct Search {
+        found: bool,
+        // pid → is claude.exe, so each process is opened once per scan.
+        seen: HashMap<u32, bool>,
+    }
+    unsafe extern "system" fn visit(hwnd: HWND, data: LPARAM) -> i32 {
+        // SAFETY: `data` is the &mut Search passed to EnumWindows below.
+        let search = &mut *(data as *mut Search);
+        let visible = IsWindowVisible(hwnd) != 0;
+        if !visible {
+            return 1;
+        }
+        let mut cloaked = 0u32;
+        let hr = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED as u32,
+            &mut cloaked as *mut u32 as *mut c_void,
+            4,
+        );
+        let cloaked = hr == 0 && cloaked != 0;
+        let title_len = GetWindowTextLengthW(hwnd);
+        if cloaked || title_len <= 0 {
+            return 1;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let claude = *search
+            .seen
+            .entry(pid)
+            .or_insert_with(|| process_path(pid).is_some_and(|p| exe_is_claude(&p)));
+        if claude && is_claude_window(visible, cloaked, title_len, Some("claude.exe")) {
+            search.found = true;
+            return 0;
+        }
+        1
+    }
+    let mut search = Search {
+        found: false,
+        seen: HashMap::new(),
+    };
+    // SAFETY: the callback only runs during this call, while `search` lives.
+    unsafe {
+        EnumWindows(Some(visit), &mut search as *mut Search as LPARAM);
+    }
+    search.found
+}
+#[cfg(not(windows))]
+pub fn claude_window_visible() -> bool {
+    false
+}
+
+pub const CLI_RECENT: Duration = Duration::from_secs(10);
+
+fn any_recent(times: impl IntoIterator<Item = SystemTime>, now: SystemTime, window: Duration) -> bool {
+    times
+        .into_iter()
+        .any(|t| now.duration_since(t).map_or(true, |age| age <= window))
+}
+
+// Main-session transcripts only, by modification time. Cheap enough every 2 s.
+pub fn cli_recent(now: SystemTime) -> bool {
+    let Some(projects) = home().map(|h| h.join("projects")) else {
+        return false;
+    };
+    let Ok(dirs) = fs::read_dir(projects) else {
+        return false;
+    };
+    let times = dirs
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|project| fs::read_dir(project.path()).ok())
+        .flat_map(|dir| dir.flatten())
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| n.ends_with(".jsonl") && !n.starts_with("agent-"))
+        })
+        .filter_map(|e| e.metadata().ok()?.modified().ok());
+    any_recent(times, now, CLI_RECENT)
+}
+
 pub fn home() -> Option<PathBuf> {
     env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|v| !v.is_empty())

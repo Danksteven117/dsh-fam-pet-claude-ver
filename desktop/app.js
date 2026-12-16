@@ -218,6 +218,7 @@ const panel = createPanel({
     resetting = true
     panel.close()
   },
+  onSleep: () => invoke('doze'),
   onExit: () => invoke('quit'),
   onClose() {
     dialogues.hide()
