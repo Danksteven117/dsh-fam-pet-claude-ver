@@ -23,12 +23,15 @@ static CLAUDE_ONLY: AtomicBool = AtomicBool::new(false);
 // exercise waking from sleep without a real Claude.
 static VERIFY_CLAUDE_OPEN: AtomicBool = AtomicBool::new(false);
 
-fn claude_interface_open(test: bool) -> bool {
+// The union of every Claude interface: a Claude Desktop window, any claude.ai
+// tab the extension lists (idle, in the background or discarded included),
+// or a Claude Code transcript written just now.
+fn claude_interface_open(test: bool, page: &web::Web) -> bool {
     if test {
         return VERIFY_CLAUDE_OPEN.load(Ordering::Relaxed);
     }
     claude::claude_window_visible()
-        || web::active()
+        || page.active(std::time::Instant::now())
         || claude::cli_recent(std::time::SystemTime::now())
 }
 
@@ -58,8 +61,9 @@ fn verify_doze(window: WebviewWindow) {
         if !tray::send(&window, tray::Action::Sleep) {
             return;
         }
-        // Let at least one probe see Claude closed, then open it.
-        thread::sleep(Duration::from_millis(2600));
+        // "Closed" only counts after 5 s of probes (every 2 s); wait it out,
+        // then open Claude.
+        thread::sleep(Duration::from_millis(7500));
         let asleep = !window.is_visible().unwrap_or(true) && tray::registered(&window);
         VERIFY_CLAUDE_OPEN.store(true, Ordering::Relaxed);
         let mut awake = false;
@@ -326,6 +330,7 @@ fn regions(state: tauri::State<'_, Mutex<Vec<Region>>>, areas: Vec<Region>) {
 // An ignored WebView receives no mousemove. Poll outside it to restore hit testing.
 fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
     let instance = window.state::<instance::Instance>();
+    let page = window.state::<web::Web>().inner().clone();
     let mut ignored = Some(true);
     let test = verifying();
     let mut simulate_unavailable = test;
@@ -387,7 +392,7 @@ fn follow_cursor(window: WebviewWindow, controls: tray::Controls) {
         if shown.needs_probe(claude_only) {
             if probed.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
                 probed = Some(std::time::Instant::now());
-                shown.probe(claude_interface_open(test));
+                shown.probe(claude_interface_open(test, &page), std::time::Instant::now());
             }
         } else {
             shown.unprobed();

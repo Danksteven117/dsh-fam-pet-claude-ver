@@ -36,11 +36,40 @@ test('扩展：标题、会话 ID、组织 ID 与额度只取需要的字段', (
   assert.equal(D.pickUsage({ five_hour: null, seven_day: null }), null)
 })
 
-test('扩展清单：只申请 claude.ai、本机端口和补注入用的 scripting', () => {
+test('扩展清单：只申请 claude.ai、本机端口、scripting 和 alarms，不要 tabs（避免读取浏览记录提示）', () => {
   const m = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8'))
   assert.equal(m.manifest_version, 3)
   assert.deepEqual(m.host_permissions, ['https://claude.ai/*', 'http://127.0.0.1:48217/*'])
-  assert.deepEqual(m.permissions, ['scripting'])
+  assert.deepEqual(m.permissions, ['scripting', 'alarms'])
+  assert.equal(m.version, '1.2.0')
   const rust = readFileSync(new URL('../desktop/src/web.rs', import.meta.url), 'utf8')
   assert.match(rust, /pub const PORT: u16 = 48217;/)
+})
+
+const tabsContext = {}
+vm.runInNewContext(readFileSync(new URL('../extension/tabs.js', import.meta.url), 'utf8'), Object.assign(tabsContext, { globalThis: tabsContext, URL }))
+const T = tabsContext.FamTabs
+
+test('扩展标签统计：只认 https://claude.ai，休眠/加载中的标签也算，去重排序', () => {
+  assert.equal(T.isClaudeUrl('https://claude.ai/chat/abc'), true)
+  assert.equal(T.isClaudeUrl('https://claude.ai/'), true)
+  assert.equal(T.isClaudeUrl('http://claude.ai/'), false)
+  assert.equal(T.isClaudeUrl('https://claude.ai.evil.com/'), false)
+  assert.equal(T.isClaudeUrl('https://docs.claude.ai/'), false)
+  assert.equal(T.isClaudeUrl('chrome://newtab'), false)
+  assert.equal(T.isClaudeUrl(''), false)
+  const tabs = [
+    { id: 9, url: 'https://claude.ai/new', discarded: true },
+    { id: 3, url: 'https://claude.ai/chat/x', frozen: true },
+    { id: 4, pendingUrl: 'https://claude.ai/' },
+    { id: 5, url: 'https://example.com/' },
+    { id: 3, url: 'https://claude.ai/chat/x' },
+    { id: -1, url: 'https://claude.ai/' },
+    null,
+  ]
+  assert.deepEqual([...T.claudeTabIds(tabs)], [3, 4, 9])
+  assert.deepEqual([...T.claudeTabIds(undefined)], [])
+  assert.equal(T.sameIds([1, 2], [1, 2]), true)
+  assert.equal(T.sameIds([1, 2], [2, 1]), false)
+  assert.equal(T.sameIds([1], null), false)
 })

@@ -7,6 +7,12 @@
 //           second launch.
 // forced  — shown by hand while 「仅随 Claude 显示」 would keep her away; lasts
 //           until Claude next opens, so closing Claude hides her again.
+//
+// "Claude closed" must hold for CLOSE_DEBOUNCE before it counts, so reloading
+// a page or switching chats does not make her blink; "open" counts at once.
+use std::time::{Duration, Instant};
+
+pub const CLOSE_DEBOUNCE: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Command {
@@ -25,6 +31,8 @@ pub struct Visibility {
     asleep: bool,
     forced: bool,
     claude_open: bool,
+    // First probe in the current run of "closed" answers.
+    closed_since: Option<Instant>,
 }
 
 impl Default for Visibility {
@@ -35,6 +43,7 @@ impl Default for Visibility {
             forced: false,
             // Until the first probe, assume open so nothing hides at startup.
             claude_open: true,
+            closed_since: None,
         }
     }
 }
@@ -72,17 +81,26 @@ impl Visibility {
 
     // A fresh answer to "is a Claude interface open?". The closed → open edge
     // wakes her from sleep and ends a manual override.
-    pub fn probe(&mut self, open: bool) {
-        if open && !self.claude_open {
-            self.asleep = false;
-            self.forced = false;
+    pub fn probe(&mut self, open: bool, now: Instant) {
+        if open {
+            self.closed_since = None;
+            if !self.claude_open {
+                self.asleep = false;
+                self.forced = false;
+            }
+            self.claude_open = true;
+            return;
         }
-        self.claude_open = open;
+        let since = *self.closed_since.get_or_insert(now);
+        if now.saturating_duration_since(since) >= CLOSE_DEBOUNCE {
+            self.claude_open = false;
+        }
     }
 
     // Nothing depends on Claude right now; forget the last answer.
     pub fn unprobed(&mut self) {
         self.claude_open = true;
+        self.closed_since = None;
     }
 
     pub fn paused(&self, fullscreen: bool, claude_only: bool) -> bool {
@@ -106,23 +124,41 @@ impl Visibility {
 mod tests {
     use super::*;
 
-    fn probed(open: bool) -> Visibility {
+    // A probe clock: each "closed" answer is followed by enough time for the
+    // debounce, so the older tests read as before.
+    struct Clock(Instant);
+    impl Clock {
+        fn new() -> Self {
+            Self(Instant::now())
+        }
+        fn probe(&mut self, v: &mut Visibility, open: bool) {
+            v.probe(open, self.0);
+            if !open {
+                self.0 += CLOSE_DEBOUNCE;
+                v.probe(false, self.0);
+            }
+            self.0 += Duration::from_secs(2);
+        }
+    }
+
+    fn probed(clock: &mut Clock, open: bool) -> Visibility {
         let mut v = Visibility::default();
-        v.probe(open);
+        clock.probe(&mut v, open);
         v
     }
 
     #[test]
     fn sleep_hides_and_wakes_only_on_claude_opening() {
-        let mut v = probed(true);
+        let c = &mut Clock::new();
+        let mut v = probed(c, true);
         assert!(!v.command(Command::Sleep));
         assert!(v.paused(false, false) && v.away() && v.asleep());
         assert!(v.needs_probe(false), "sleep needs probing even without 仅随 Claude");
-        v.probe(true);
+        c.probe(&mut v, true);
         assert!(v.asleep(), "already open is not an opening");
-        v.probe(false);
+        c.probe(&mut v, false);
         assert!(v.asleep());
-        v.probe(true);
+        c.probe(&mut v, true);
         assert!(!v.asleep() && !v.paused(false, false), "closed → open wakes her");
         assert!(!v.needs_probe(false));
     }
@@ -130,7 +166,8 @@ mod tests {
     #[test]
     fn tray_and_second_launch_wake_from_sleep_at_once() {
         for command in [Command::Toggle, Command::Show, Command::Open] {
-            let mut v = probed(false);
+            let c = &mut Clock::new();
+            let mut v = probed(c, false);
             v.command(Command::Sleep);
             assert!(v.command(command), "{command:?} brings her forward");
             assert!(!v.asleep() && !v.paused(false, false), "{command:?}");
@@ -139,11 +176,12 @@ mod tests {
 
     #[test]
     fn explicit_hide_does_not_wake_with_claude() {
-        let mut v = probed(true);
+        let c = &mut Clock::new();
+        let mut v = probed(c, true);
         assert!(!v.command(Command::Toggle));
         assert!(v.paused(false, false) && v.away() && !v.asleep());
-        v.probe(false);
-        v.probe(true);
+        c.probe(&mut v, false);
+        c.probe(&mut v, true);
         assert!(v.paused(false, false), "only sleep reacts to Claude opening");
         assert!(v.command(Command::Toggle));
         assert!(!v.paused(false, false));
@@ -151,7 +189,8 @@ mod tests {
 
     #[test]
     fn claude_only_follows_claude_with_manual_override() {
-        let mut v = probed(false);
+        let c = &mut Clock::new();
+        let mut v = probed(c, false);
         assert!(v.paused(false, true), "Claude closed: away");
         assert!(!v.away(), "not hidden on purpose");
         assert!(v.command(Command::Toggle), "tray click calls her out");
@@ -159,24 +198,53 @@ mod tests {
         assert!(!v.command(Command::Toggle), "and hides her again");
         assert!(v.paused(false, true));
         v.command(Command::Show);
-        v.probe(true);
-        v.probe(false);
+        c.probe(&mut v, true);
+        c.probe(&mut v, false);
         assert!(v.paused(false, true), "override ends once Claude opens and closes");
-        v.probe(true);
+        c.probe(&mut v, true);
         assert!(!v.paused(false, true));
         assert!(v.paused(true, true), "fullscreen still pauses");
     }
 
     #[test]
     fn sleeping_with_claude_only_off_still_tracks_the_edge() {
+        let c = &mut Clock::new();
         let mut v = Visibility::default();
         v.unprobed();
         v.command(Command::Sleep);
-        v.probe(false);
+        c.probe(&mut v, false);
         assert!(v.asleep());
-        v.probe(true);
+        c.probe(&mut v, true);
         assert!(!v.asleep());
         v.unprobed();
         assert!(!v.paused(false, false));
+    }
+
+    #[test]
+    fn closing_waits_five_seconds_opening_is_immediate() {
+        let t = Instant::now();
+        let s = Duration::from_secs;
+        let mut v = Visibility::default();
+        v.probe(true, t);
+        v.probe(false, t + s(1));
+        v.probe(false, t + s(3));
+        assert!(!v.paused(false, true), "4 s of closed: still shown (page reload)");
+        v.probe(true, t + s(5));
+        v.probe(false, t + s(7));
+        v.probe(false, t + s(11));
+        assert!(!v.paused(false, true), "a blip of open restarts the 5 s");
+        v.probe(false, t + s(12));
+        assert!(v.paused(false, true), "5 s closed in a row: away");
+        v.probe(true, t + s(13));
+        assert!(!v.paused(false, true), "open again: back at once");
+        // Asleep: a short close does not arm the wake edge.
+        v.command(Command::Sleep);
+        v.probe(false, t + s(20));
+        v.probe(true, t + s(22));
+        assert!(v.asleep(), "closed for 2 s was not really closed");
+        v.probe(false, t + s(30));
+        v.probe(false, t + s(35));
+        v.probe(true, t + s(37));
+        assert!(!v.asleep(), "a real close, then open, wakes her");
     }
 }

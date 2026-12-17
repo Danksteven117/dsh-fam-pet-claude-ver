@@ -60,3 +60,111 @@ fn snapshot_reports_when_the_page_was_last_active() {
     let json = serde_json::to_value(web.snapshot(t0).unwrap()).unwrap();
     assert!(json.get("activeAt").is_some());
 }
+
+fn s(n: u64) -> Duration {
+    Duration::from_secs(n)
+}
+
+#[test]
+fn tab_list_replaces_the_set_and_adds_new_tabs() {
+    let web = Web::default();
+    let limits = Limits::default();
+    let t0 = Instant::now();
+    web.apply(message(r#"{"type":"state","tab":1,"title":"甲"}"#), &limits, t0);
+    web.apply(message(r#"{"type":"state","tab":2,"title":"乙"}"#), &limits, t0);
+    web.apply(message(r#"{"type":"tabs","tabs":[2,3]}"#), &limits, t0);
+    let inner = web.0.lock().unwrap();
+    let mut ids: Vec<_> = inner.tabs.keys().copied().collect();
+    ids.sort();
+    assert_eq!(ids, vec![2, 3], "tab 1 dropped, tab 3 added");
+    assert_eq!(inner.tabs[&2].title.as_deref(), Some("乙"), "known tab keeps its state");
+    assert!(inner.tabs[&3].seen.is_none() && inner.tabs[&3].touched.is_none(), "new tab starts empty");
+}
+
+#[test]
+fn closing_the_last_tab_is_inactive_at_once() {
+    let web = Web::default();
+    let limits = Limits::default();
+    let t0 = Instant::now();
+    web.apply(message(r#"{"type":"tabs","tabs":[7]}"#), &limits, t0);
+    web.apply(message(r#"{"type":"state","tab":7}"#), &limits, t0);
+    assert!(web.active(t0));
+    web.apply(message(r#"{"type":"closed","tab":7}"#), &limits, t0);
+    assert!(!web.active(t0), "no 15 s grace after the last tab closes");
+    assert!(web.snapshot(t0).is_none());
+}
+
+#[test]
+fn idle_background_tabs_stay_open_on_list_keepalive_alone() {
+    let web = Web::default();
+    let limits = Limits::default();
+    let t0 = Instant::now();
+    web.apply(message(r#"{"type":"tabs","tabs":[5]}"#), &limits, t0);
+    web.apply(message(r#"{"type":"state","tab":5,"title":"挂着","streaming":true,"event":"start"}"#), &limits, t0);
+    // The page's script is throttled or the tab is discarded: no more state,
+    // only the background's list every 30 s, for an hour.
+    let mut t = t0;
+    for _ in 0..120 {
+        t += s(30);
+        web.apply(message(r#"{"type":"tabs","tabs":[5]}"#), &limits, t);
+        assert!(web.active(t));
+    }
+    let snap = web.snapshot(t).unwrap();
+    assert_eq!(snap.title.as_deref(), Some("挂着"));
+    assert!(!snap.running, "a stale 'generating' report from a frozen tab is not writing");
+}
+
+#[test]
+fn silence_for_seventy_seconds_means_chrome_is_gone() {
+    let web = Web::default();
+    let limits = Limits::default();
+    let t0 = Instant::now();
+    web.apply(message(r#"{"type":"tabs","tabs":[1]}"#), &limits, t0);
+    assert!(web.active(t0 + s(69)));
+    assert!(!web.active(t0 + s(70)), "Chrome closed or crashed");
+    assert!(web.snapshot(t0 + s(70)).is_none());
+    web.apply(message(r#"{"type":"state","tab":1}"#), &limits, t0 + s(100));
+    assert!(web.active(t0 + s(100)), "a later state report counts as hearing from it");
+}
+
+#[test]
+fn closing_the_followed_tab_moves_to_the_next_most_recent() {
+    let web = Web::default();
+    let limits = Limits::default();
+    let t0 = Instant::now();
+    web.apply(message(r#"{"type":"tabs","tabs":[1,2,3]}"#), &limits, t0);
+    web.apply(message(r#"{"type":"state","tab":1,"title":"最早","event":"end"}"#), &limits, t0);
+    web.apply(message(r#"{"type":"state","tab":2,"title":"其次","event":"end"}"#), &limits, t0 + s(1));
+    web.apply(message(r#"{"type":"state","tab":3,"title":"最新","event":"end"}"#), &limits, t0 + s(2));
+    assert_eq!(web.snapshot(t0 + s(3)).unwrap().title.as_deref(), Some("最新"));
+    web.apply(message(r#"{"type":"tabs","tabs":[1,2]}"#), &limits, t0 + s(4));
+    assert_eq!(web.snapshot(t0 + s(4)).unwrap().title.as_deref(), Some("其次"));
+    web.apply(message(r#"{"type":"closed","tab":2}"#), &limits, t0 + s(5));
+    assert_eq!(web.snapshot(t0 + s(5)).unwrap().title.as_deref(), Some("最早"));
+    web.apply(message(r#"{"type":"tabs","tabs":[]}"#), &limits, t0 + s(6));
+    assert!(web.snapshot(t0 + s(6)).is_none(), "no tab left: follow the Code session");
+    assert!(!web.active(t0 + s(6)));
+}
+
+#[test]
+fn a_tab_known_only_from_the_list_never_outranks_a_reporting_one() {
+    let web = Web::default();
+    let limits = Limits::default();
+    let t0 = Instant::now();
+    web.apply(message(r#"{"type":"state","tab":1,"title":"在用"}"#), &limits, t0);
+    web.apply(message(r#"{"type":"tabs","tabs":[1,9]}"#), &limits, t0 + s(1));
+    assert_eq!(web.snapshot(t0 + s(1)).unwrap().title.as_deref(), Some("在用"));
+}
+
+#[test]
+fn without_a_tab_list_the_old_heartbeat_rule_applies() {
+    let web = Web::default();
+    let limits = Limits::default();
+    let t0 = Instant::now();
+    web.apply(message(r#"{"type":"state","tab":1,"title":"旧扩展"}"#), &limits, t0);
+    assert!(web.active(t0 + s(14)));
+    assert!(!web.active(t0 + s(15)), "heartbeat stopped for 15 s");
+    web.apply(message(r#"{"type":"state","tab":1}"#), &limits, t0 + s(20));
+    web.apply(message(r#"{"type":"closed","tab":1}"#), &limits, t0 + s(20));
+    assert!(!web.active(t0 + s(20)));
+}

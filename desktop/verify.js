@@ -166,7 +166,7 @@ export async function verify({ player, machine, manifest, apply, snapshot, mask,
   window.addEventListener('fam-pause', () => { dozed = player.isPaused && player.video.paused }, { once: true })
   window.addEventListener('fam-verified-awake', () => { awake = true }, { once: true })
   await invoke('verify_doze')
-  await waitFor(() => awake, 'Sleep did not wake when Claude opened', 400)
+  await waitFor(() => awake, 'Sleep did not wake when Claude opened', 800)
   await waitFor(() => !player.isPaused && !player.video.paused, 'Playback did not resume after sleep')
   const woke = dozed && awake && !player.isPaused
   const stationary = beforeOpen.every((v,i) => whileOpen[i] === v && afterClose[i] === v)

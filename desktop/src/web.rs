@@ -12,37 +12,27 @@ use std::{
     collections::HashMap,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc, Mutex,
-    },
+    sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub const PORT: u16 = 48217;
 const MAX_REQUEST: usize = 64 * 1024;
-// The content script sends a heartbeat every 5 s; a silent tab is gone.
+// Old extensions (no tab list): a tab is gone once its 5 s heartbeat stops.
 const TAB_TIMEOUT: Duration = Duration::from_secs(15);
-
-static LAST_SEEN: AtomicU64 = AtomicU64::new(0);
-
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or_default()
-}
-
-// A claude.ai tab reported in recently. Counts as "Claude is open".
-pub fn active() -> bool {
-    now_secs().saturating_sub(LAST_SEEN.load(Ordering::Relaxed)) < TAB_TIMEOUT.as_secs()
-}
+// New extensions send the tab list on every change and every 30 s from the
+// background; Chrome closing or crashing ends it, so silence means gone.
+const LIST_TIMEOUT: Duration = Duration::from_secs(70);
+// A "generating" report this old came from a tab that has since been frozen
+// or put to sleep by Chrome; it is not writing any more.
+const STREAM_STALE: Duration = Duration::from_secs(30);
 
 #[derive(Deserialize)]
 struct Message {
     #[serde(rename = "type")]
     kind: String,
-    tab: i64,
+    tab: Option<i64>,
+    tabs: Option<Vec<i64>>,
     title: Option<String>,
     #[serde(default)]
     streaming: bool,
@@ -52,21 +42,50 @@ struct Message {
     usage: Option<serde_json::Value>,
 }
 
+#[derive(Default)]
 struct Tab {
     title: Option<String>,
     streaming: bool,
     visible: bool,
-    seen: Instant,
-    touched: Instant,
+    // Last state report from the page; None for a tab only known from the list.
+    seen: Option<Instant>,
+    // Last reply start/end or streaming report.
+    touched: Option<Instant>,
     // Wall-clock twin of `touched`, sent so the frontend can compare it with
     // a Claude Code session's last record.
-    touched_at: SystemTime,
+    touched_at: Option<SystemTime>,
+}
+
+impl Tab {
+    fn writing(&self, now: Instant) -> bool {
+        self.streaming && self.seen.is_some_and(|s| now.saturating_duration_since(s) < STREAM_STALE)
+    }
 }
 
 #[derive(Default)]
 struct Inner {
     tabs: HashMap<i64, Tab>,
     action: Option<&'static str>,
+    // Last tab list from the extension's background; None with old extensions.
+    listed: Option<Instant>,
+    // Last message of any kind (list or state).
+    heard: Option<Instant>,
+}
+
+impl Inner {
+    // Tabs that still count. With a tab list the list is the authority and a
+    // quiet tab (in the background, frozen, discarded) stays; without one,
+    // fall back to the heartbeat timeout.
+    fn prune(&mut self, now: Instant) {
+        let fresh = |t: Option<Instant>, limit| t.is_some_and(|t| now.saturating_duration_since(t) < limit);
+        if self.listed.is_some() {
+            if !fresh(self.heard, LIST_TIMEOUT) {
+                self.tabs.clear();
+            }
+        } else {
+            self.tabs.retain(|_, t| fresh(t.seen, TAB_TIMEOUT));
+        }
+    }
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -99,14 +118,28 @@ pub struct Web(Arc<Mutex<Inner>>);
 impl Web {
     fn apply(&self, message: Message, limits: &Limits, now: Instant) {
         let Ok(mut inner) = self.0.lock() else { return };
-        if message.kind == "closed" {
-            inner.tabs.remove(&message.tab);
-            return;
+        match message.kind.as_str() {
+            "tabs" => {
+                let Some(list) = message.tabs else { return };
+                inner.tabs.retain(|id, _| list.contains(id));
+                for id in list {
+                    inner.tabs.entry(id).or_default();
+                }
+                inner.listed = Some(now);
+                inner.heard = Some(now);
+                return;
+            }
+            "closed" => {
+                if let Some(id) = message.tab {
+                    inner.tabs.remove(&id);
+                }
+                return;
+            }
+            "state" => {}
+            _ => return,
         }
-        if message.kind != "state" {
-            return;
-        }
-        LAST_SEEN.store(now_secs(), Ordering::Relaxed);
+        let Some(id) = message.tab else { return };
+        inner.heard = Some(now);
         let title = message
             .title
             .map(|t| t.trim().chars().take(120).collect::<String>())
@@ -117,21 +150,16 @@ impl Web {
             Some("interrupt") => Some("interrupt"),
             _ => None,
         };
-        let tab = inner.tabs.entry(message.tab).or_insert(Tab {
-            title: None,
-            streaming: false,
-            visible: false,
-            seen: now,
-            touched: now,
-            touched_at: SystemTime::now(),
-        });
+        let tab = inner.tabs.entry(id).or_default();
         tab.title = title;
         tab.streaming = message.streaming;
         tab.visible = message.visible;
-        tab.seen = now;
-        if event.is_some() || message.streaming {
-            tab.touched = now;
-            tab.touched_at = SystemTime::now();
+        tab.seen = Some(now);
+        // A page reporting for the first time counts as activity, so a newly
+        // opened tab can take over from an idle Code session.
+        if event.is_some() || message.streaming || tab.touched.is_none() {
+            tab.touched = Some(now);
+            tab.touched_at = Some(SystemTime::now());
         }
         if let Some(action) = event {
             if rank(Some(action)) >= rank(inner.action) {
@@ -148,23 +176,30 @@ impl Web {
         }
     }
 
+    // "A claude.ai tab is open", whether or not anything is happening in it.
+    pub fn active(&self, now: Instant) -> bool {
+        let Ok(mut inner) = self.0.lock() else { return false };
+        inner.prune(now);
+        !inner.tabs.is_empty()
+    }
+
     // The tab that is writing wins, then the one in front, then the latest.
+    // When it closes, the next most recent tab takes over; with none left the
+    // page drops out and the frontend follows a Code session instead.
     pub fn snapshot(&self, now: Instant) -> Option<Snapshot> {
         let mut inner = self.0.lock().ok()?;
-        inner
-            .tabs
-            .retain(|_, t| now.saturating_duration_since(t.seen) < TAB_TIMEOUT);
+        inner.prune(now);
         let tab = inner
             .tabs
             .values()
-            .max_by_key(|t| (t.streaming, t.visible, t.touched))?;
+            .max_by_key(|t| (t.writing(now), t.visible && t.seen.is_some(), t.touched))?;
         let snapshot = Snapshot {
             title: tab.title.clone(),
             used: None,
             capacity: None,
-            running: inner.tabs.values().any(|t| t.streaming),
+            running: inner.tabs.values().any(|t| t.writing(now)),
             action: None,
-            active_at: unix_ms(tab.touched_at),
+            active_at: tab.touched_at.and_then(unix_ms),
         };
         Some(Snapshot {
             action: inner.action.take(),
