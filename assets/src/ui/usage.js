@@ -12,6 +12,18 @@ export function codexUsage(s, now = Date.now()) {
   }
 }
 
+// Time until a window resets, rounded up to the minute so it never reads
+// "0分" early: "50分后刷新", "1小时50分后刷新", "3天5小时后刷新".
+export function countdown(resetsAt, now = Date.now()) {
+  if (!Number.isFinite(resetsAt)) return null
+  const minutes = Math.ceil((resetsAt * 1000 - now) / 60000)
+  if (minutes <= 0) return null
+  if (minutes <= 1) return '即将刷新'
+  const d = Math.floor(minutes / 1440), h = Math.floor(minutes % 1440 / 60), m = minutes % 60
+  if (d) return `${d}天${h ? h + '小时' : ''}后刷新`
+  return `${h ? h + '小时' : ''}${m ? m + '分' : ''}后刷新`
+}
+
 // Limits are account-wide, so they show even without a live Claude Code session.
 // A window past its reset has started over, so say so instead of a stale number.
 function claudeQuota(window, now) {
@@ -25,7 +37,14 @@ const LOGIN_HINT = '请在终端运行 claude 登录'
 // The button is offered only for an expired token; a missing credentials file
 // needs a real login, so that case gets a hint instead.
 export function claudeUsage(s, limits, now = Date.now(), relogin = null) {
-  const metrics = [['5 小时已用', claudeQuota(limits?.fiveHour, now)], ['每周已用', claudeQuota(limits?.week, now)]]
+  const five = limits?.fiveHour, week = limits?.week
+  const fiveLeft = quota(five, now) === '—' ? null : countdown(five?.resets_at, now)
+  const weekLeft = quota(week, now) === '—' ? null : countdown(week?.resets_at, now)
+  // [label, value, hover hint, small trailing text]
+  const metrics = [
+    ['5 小时已用', claudeQuota(five, now), fiveLeft, fiveLeft],
+    ['每周已用', claudeQuota(week, now), weekLeft],
+  ]
   const recent = relogin?.text && now < relogin.until ? relogin.text : null
   let note = limits?.note === '需登录 Claude Code' ? LOGIN_HINT : limits?.note
   let action = null
@@ -93,10 +112,11 @@ export function createUsage(parent, scope, onAction = null) {
       if (!usage || !row.online) continue
       const metrics = title ? add(block, 'div') : line
       metrics.className = 'fam-metrics'
-      for (const [label, value, hint] of row.metrics) {
+      for (const [label, value, hint, extra] of row.metrics) {
         const cell = add(metrics, 'span', label + ' ')
         if (hint) cell.title = hint
         add(cell, 'strong', value)
+        if (extra) add(cell, 'small', ' · ' + extra).className = 'fam-left'
       }
       // Buttons only in the panel, where clicks reach the desktop app.
       if (row.action && onAction && scope === 'panel') {
@@ -119,6 +139,7 @@ ${id} .fam-session>span {min-width:0;white-space:nowrap;overflow:hidden;text-ove
 ${id} .fam-metrics {justify-content:space-between;flex-wrap:wrap;gap:1px 6px}
 ${id} .fam-metrics span {white-space:nowrap}
 ${id} .fam-metrics strong {color:#ffbfda}
+${id} .fam-left {font-size:.9em;opacity:.75}
 ${id} .fam-act {font:inherit;font-size:11px;padding:1px 8px;border-radius:6px;border:1px solid #c0628d;background:#4b2c46;color:#ffe3f0;cursor:pointer}
 ${id} .fam-act:disabled {opacity:.6;cursor:default}
 `

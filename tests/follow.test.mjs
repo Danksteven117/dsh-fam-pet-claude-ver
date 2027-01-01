@@ -203,3 +203,22 @@ test('Code 会话和网页同时在线时：谁在生成跟谁，都空闲或都
   assert.equal(pickClaude({ ...session, running: true, activeAt: 5000 }, { ...page, running: true }).title, 'Code', '都在生成看谁更近')
   assert.equal(pickClaude({ running: false }, { running: false }).running, false, '缺时间戳时退回会话')
 })
+
+test('额度刷新倒计时：5 小时窗口显示在百分比后，每周只作悬停提示；过期或缺时间不显示', async () => {
+  const { claudeUsage, countdown } = await import('../assets/src/ui/usage.js')
+  const now = 1_800_000_000_000, at = sec => now / 1000 + sec
+  assert.equal(countdown(at(110 * 60), now), '1小时50分后刷新')
+  assert.equal(countdown(at(50 * 60), now), '50分后刷新')
+  assert.equal(countdown(at(2 * 3600), now), '2小时后刷新')
+  assert.equal(countdown(at(49 * 60 + 1), now), '50分后刷新', '向上取整，不会提前显示少一分钟')
+  assert.equal(countdown(at(30), now), '即将刷新')
+  assert.equal(countdown(at(3 * 86400 + 5 * 3600), now), '3天5小时后刷新')
+  assert.equal(countdown(at(2 * 86400), now), '2天后刷新')
+  assert.equal(countdown(at(-5), now), null)
+  assert.equal(countdown(null, now), null)
+  const row = claudeUsage(null, { fiveHour: { used_percent: 5, resets_at: at(110 * 60) }, week: { used_percent: 4, resets_at: at(3 * 86400) } }, now)
+  assert.deepEqual(row.metrics[0], ['5 小时已用', '5%', '1小时50分后刷新', '1小时50分后刷新'])
+  assert.deepEqual(row.metrics[1], ['每周已用', '4%', '3天后刷新'])
+  const stale = claudeUsage(null, { fiveHour: { used_percent: 5, resets_at: at(-1) }, week: { used_percent: 4 } }, now)
+  assert.deepEqual(stale.metrics[0], ['5 小时已用', '已重置', null, null])
+})
